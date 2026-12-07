@@ -2,6 +2,7 @@ import * as M from './model.js';
 import { quotes } from './quotes.js';
 import { weeks, lesson } from './program.js';
 import * as C from './capacity.js';
+import * as S from './season.js';
 import { launch } from './app.js';
 
 launch(api=>{
@@ -32,27 +33,61 @@ function qIndex(){return (Math.max(0,M.dayNumber(today())-1))%quotes.length;}
 function quote(){const s=get(), n=qIndex();return '<section class="card quote"><p class="eyebrow">A THOUGHT FOR TODAY</p><blockquote>“'+H(quotes[n])+'”</blockquote>'+rowButton(s.favorites.includes(n)?'★ Saved':'☆ Save quote','favorite',n,s.favorites.includes(n))+'</section>';}
 function routineForm(row,group){
   const mask=row?.days??(group==='work'||group==='shutdown'?31:127);
-  return '<form class="configure" data-form="routine" data-id="'+H(row?.id??'')+'"><input type="hidden" name="group" value="'+group+'">'+field('Activity','label',row?.label??'','maxlength="180" required')+field('Time (optional)','time',row?.time??'','type="time"')+'<fieldset><legend>Days</legend><div class="day-toggle">'+M.DAYS.map((d,i)=>'<label><input type="checkbox" name="day" value="'+i+'" '+(mask&(1<<i)?'checked':'')+'><span>'+d+'</span></label>').join('')+'</div></fieldset><label class="mini"><input type="checkbox" name="timer" '+(row?.timer?'checked':'')+'> Show a 10-minute timer</label><div class="inline actions"><button class="primary">'+(row?'Save activity':'Add activity')+'</button>'+(row?button('Remove','routine-remove',row.id):'')+'</div></form>';
+  return '<form class="configure" data-form="routine" data-id="'+H(row?.id??'')+'"><input type="hidden" name="group" value="'+group+'">'+field('Activity','label',row?.label??'','maxlength="180" required')+field('Time (optional)','time',row?.time??'','type="time"')+'<fieldset><legend>Days</legend><div class="day-toggle">'+M.DAYS.map((d,i)=>'<label><input type="checkbox" name="day" value="'+i+'" '+(mask&(1<<i)?'checked':'')+'><span>'+d+'</span></label>').join('')+'</div></fieldset><label class="mini"><input type="checkbox" name="timer" '+(row?.timer?'checked':'')+'> Show a 10-minute timer</label><label class="mini"><input type="checkbox" name="workOnly" '+(row&&M.isWorkRoutine(row)?'checked':'')+'> Hide on break and conference days</label><div class="inline actions"><button class="primary">'+(row?'Save activity':'Add activity')+'</button>'+(row?button('Remove','routine-remove',row.id):'')+'</div></form>';
 }
 function routines(d,configuration=false){
   const s=get(), date=configuration?M.setFrom(today()):d;
   return Object.entries(M.CATEGORIES).map(([g,label])=>{
     const rows=(configuration?s.routines.filter(r=>M.active(r,date)&&r.group===g):M.plan(s,d).filter(r=>r.group===g));
     const [n,total]=M.tally(s,d,g);
+    if(!configuration&&M.seasonMode(s,d)!=='work'&&(g==='work'||g==='shutdown'))return '';
     const body=configuration?rows.map(r=>'<div class="config-item">'+(getEdit()===r.id?routineForm(r,g):'<div class="between"><span>'+H(r.label)+(r.time?' <small>'+H(time(r.time))+'</small>':'')+'</span>'+button('Edit','edit',r.id)+'</div>')+'</div>').join('')+routineForm(null,g):
       rows.map(r=>'<div class="task-line">'+check(r.label,'daily',r.id,!!s.checks[d]?.[r.id],time(r.time))+(r.timer&&writable(d)&&d===M.setFrom(today())&&today()<=M.END?'<div class="timer">'+button(s.timer?'Reset timer':'Start 10-minute timer','timer',r.id)+button('Stop','timer-stop')+'<output data-timer-value aria-label="Time remaining"></output></div>':'')+'</div>').join('');
     return '<section class="card list"><div class="card-head"><h3>'+H(label)+'</h3>'+(configuration?'':'<span class="counter">'+n+' / '+total+'</span>')+'</div>'+(rows.length?'':configuration?'':'<p class="muted">Nothing planned for this day.</p>')+body+'</section>';
   }).join('');
 }
+function rangeFields(r,p){
+ const attrs='type="date" min="'+M.START+'" max="'+M.END+'"';
+ return field('From',p+'From',r?.from??'',attrs)+field('Through (inclusive)',p+'Through',r?.through??'',attrs);
+}
+function seasonCard(d){
+ const s=get(), mode=M.seasonMode(s,d), cur=d===today(), conf=getEdit()==='season';
+ const holiday=s.season.holiday, conference=s.season.conference;
+ const overview=(holiday?M.showDate(holiday.from)+'–'+M.showDate(holiday.through):'No break scheduled');
+ const setup='<details class="program-detail" '+(conf?'open':'')+'><summary>Break &amp; conference dates</summary><form data-form="season"><fieldset><legend>Holiday break</legend>'+rangeFields(holiday,'holiday')+'</fieldset><fieldset><legend>Conference (optional)</legend>'+rangeFields(conference,'conference')+'</fieldset><p><small>Leave both dates empty to disable a mode. Editing dates changes which work items count, not saved checkmarks.</small></p><button class="primary">Save dates</button></form></details>';
+ if(mode==='work'){
+  const carry=S.personalStep(s,d);
+  const last=M.lastSpecialEnd(s,d), coming=last&&M.difference(d,last)<=7;
+  return '<section class="card season-compact"><div class="between"><strong>'+(coming?'Back to work':'Schedule modes')+'</strong><small>'+H(overview)+'</small></div>'+
+  (coming?'<p>Keep the work level you left at for the first week back. Carry any personal progress forward.</p>'+(carry?'<p><small>Personal practice to keep: '+H(carry.name)+' · '+S.personalLevels[carry.level]+' minutes.</small></p>':''):'')+setup+'</section>';
+ }
+ const canLog=writable(d);
+ if(mode==='conference')return '<section class="card program"><p class="eyebrow">CONFERENCE MODE</p><h2>One useful takeaway</h2><p>The office routine and work ramp are paused. Choose one idea to turn into a brief takeaway or a practice change. No extra catch-up work.</p>'+
+ (canLog?'<form data-form="conference-note" data-id="'+d+'">'+area('What will I use?', 'text',s.season.takeaway[d]??'')+'<button class="quiet">Save takeaway</button></form>':'')+setup+'</section>';
+ const q=S.assessPersonal(s,d), ps=q.step, log=s.season.personal.logs[d], atTarget=log?.track===ps?.track&&log?.level===ps?.level&&log?.status==='target', light=log?.track===ps?.track&&log?.level===ps?.level&&log?.status==='light';
+ const guide={rest:'Sunday is recovery. Nothing to make up.',build:'Repeat at this level. Review after a week and five planned sessions.',hold:'Hold this level or take a lighter day. No catch-up.',review:'You have the repetitions. If it still leaves room for rest, confirm before increasing.',increase:'Ready to increase to '+q.next+' minutes.',maintain:'This is the top level. Keep it repeatable.'};
+ const editing=getEdit()==='personal';
+ const pSetup='<form data-form="season-personal">'+field('One personal practice (for example, reading)','name',ps?.name??'','maxlength="180" required')+'<label class="field"><span>Starting dose</span><select name="level"><option value="1">15 minutes</option><option value="2">25 minutes</option><option value="0">10 minutes</option></select></label><button class="primary">Set practice</button></form>';
+ return '<section class="card program"><p class="eyebrow">BREAK MODE / '+H(overview)+'</p><h2>Stay in touch, not caught up.</h2><p>Keep your personal anchors. Email or a short step on non-urgent work is optional: one or two brief check-ins a week, around 20 minutes total each time. None count toward the work score.</p>'+
+ (canLog?'<div class="inline wrap">'+rowButton('Optional email check','season-touch',d+'|email',!!s.season.touch[d]?.email)+rowButton('Optional non-urgent work','season-touch',d+'|nonurgent',!!s.season.touch[d]?.nonurgent)+'</div>':'')+
+ '<div class="program-action"><strong>Personal ramp</strong><p>Pick one personal practice to push. Keep the rest of your anchors steady and leave room for rest and fun.</p>'+
+ ((!ps||editing)&&cur?pSetup:ps?'<p class="dose">'+H(ps.name)+' · '+S.personalLevels[ps.level]+' min</p><p>'+q.hits+' / '+q.count+' full doses. '+H(guide[q.code]??'')+'</p>'+
+ (cur?'<div class="inline wrap">'+button(editing?'Cancel':'Change practice','edit',editing?'':'personal')+
+ (S.planned(s,d)?rowButton(atTarget?'✓ Full practice':'Log full dose','personal-log','target',!!atTarget)+rowButton(light?'✓ Light practice':'Log lighter practice','personal-log','light',!!light)+(atTarget||light?button('Undo','personal-log',''):''):'')+'</div>'+
+ (S.planned(s,d)&&['review','increase','hold'].includes(q.code)?'<div class="inline wrap">'+rowButton('I have room','personal-check','room',!!q.fresh&&s.season.personal.check?.load==='room')+rowButton('I’m stretched','personal-check','strained',!!q.fresh&&s.season.personal.check?.load==='strained')+(q.code==='increase'?button('Move up to '+q.next+' min','personal-up','','primary'):'')+(ps.level>0?button('Step down','personal-down'):'')+'</div>':''):''):'<p>No personal practice recorded for this part of the break.</p>')+'</div>'+setup+'</section>';
+}
 function capacityCard(now){
  const s=get(), d=M.setFrom(now), current=C.latestTrack(s,d), live=M.inArc(now), open=getEdit()==='capacity';
- const configure='<form data-form="capacity"><label class="field"><span>Train one skill</span><select name="lane">'+Object.entries(C.ladders).map(([k,v])=>'<option value="'+k+'" '+(k===(current?.lane??'focus')?'selected':'')+'>'+H(v.label)+'</option>').join('')+'</select></label><label class="field"><span>Starting demand</span><select name="baseline"><option value="standard">Push (recommended)</option><option value="higher">Higher (I already sustain the Push baseline)</option><option value="lighter">Lighter (I’m rebuilding capacity)</option></select></label><p><small>For focused work: 25 minutes at Push, 45 at Higher, or 15 at Lighter. You’ll train the same skill on weekdays and raise the dose one level at a time.</small></p><button class="primary">Set my starting level</button></form>';
+ if(live&&M.seasonMode(s,d)!=='work')return '';
+ const configure='<form data-form="capacity"><label class="field"><span>Train one skill</span><select name="lane">'+C.training.map(k=>'<option value="'+k+'" '+(k===(current?.lane??'focus')?'selected':'')+'>'+H(C.ladders[k].label)+'</option>').join('')+'</select></label><label class="field"><span>Starting demand</span><select name="baseline"><option value="standard">Push (recommended)</option><option value="higher">Higher (I already sustain the Push baseline)</option><option value="lighter">Lighter (I’m rebuilding capacity)</option></select></label><p><small>Push starts at 25 minutes of focus, 20 minutes advancing non-urgent work, or a 15-minute cap on optional polish after required review. Higher is more demanding; Lighter is for rebuilding.</small></p><button class="primary">Set my starting level</button></form>';
  const start='<p class="eyebrow">PROGRESSIVE OVERLOAD / WEEKDAY TRAINING</p><h2>Build capacity</h2>';
  if(!current||open)return '<section class="card program capacity">'+start+
  (current?button('Cancel','edit',''):'<p>Train one skill repeatedly. The program raises the demand only when you’ve shown you can handle the current level without giving up rest.</p>')+
  (now<=M.END?configure:'<p>The 90-day challenge has ended.</p>')+'</section>';
- const r=C.assess(s,d), dose=C.labelDose(current.lane,current.level), session=C.scheduled(now), log=s.capacity.logs[d], sameDose=log?.lane===current.lane&&log?.level===current.level, light=sameDose&&log.status==='light', atTarget=sameDose&&log.status==='target';
+ const r=C.assess(s,d), dose=C.labelDose(current.lane,current.level), session=C.scheduled(now,s), log=s.capacity.logs[d], sameDose=log?.lane===current.lane&&log?.level===current.level, light=sameDose&&log.status==='light', atTarget=sameDose&&log.status==='target';
  const notes={
+  returning:'Resume your last level. The first week back is for repeating it, not jumping ahead.',
+  legacy:'Use Change track to start one of the three new tracks. Your earlier work stays in the level history.',
   build:'Put in five weekday sessions at this level. The first review comes after at least seven calendar days.',
   hold:'Repeat this level. Four full sessions out of your last five are needed for the next increase.',
   ease:'You reported that this feels strained. Hold the level or step down for recovery. Neither changes your history.',
@@ -92,10 +127,10 @@ function todayView(){
  const s=get(), d=chosen(), now=today(), num=M.arcDay(now), editing=getEdit()==='routines'||s.routines.some(r=>r.id===getEdit());
  const [done,total]=M.tally(s,d), pct=M.percent(done,total), elapsed=M.percent(num,90);
  const yesterday=M.add(now,-1), [yd,yt]=M.inArc(yesterday)?M.tally(s,yesterday):[0,0];
- const missed=M.inArc(now)&&yt>0&&yd<yt&&!s.resumes[now];
+ const missed=M.inArc(now)&&M.seasonMode(s,now)==='work'&&M.seasonMode(s,yesterday)==='work'&&yt>0&&yd<yt&&!s.resumes[now];
  const stateNote=now<M.START?'The fixed start is Dec 7. You can set up your routines now.':now>M.END?'The arc is complete. You can still review or update your history.':'';
  return '<section class="hero arc">'+art()+'<div class="hero-copy"><p class="eyebrow">DEC 07, 2026 – MAR 06, 2027</p><h1>Winter Arc<span>.</span></h1><p>'+H(M.climb(num))+' · '+H(M.phase(num))+'</p><div class="hero-meter"><span>'+(!num?'Begins Dec 7':'Day '+num+' / 90')+'</span><span>'+elapsed+'%</span></div>'+bar(elapsed)+'</div></section>'+
- (stateNote?'<p class="card muted">'+H(stateNote)+'</p>':'')+capacityCard(now)+programCard(now)+
+ (stateNote?'<p class="card muted">'+H(stateNote)+'</p>':'')+seasonCard(!editing&&writable(d)?d:M.setFrom(now))+capacityCard(now)+(M.seasonMode(s,now)==='work'?programCard(now):'')+
  '<div class="inline wrap">'+button('Progress & rewards','tab','progress','chip')+button('Breaking the Cycle','private','','chip')+'</div>'+
  '<div class="section-head"><div><p class="eyebrow">DAILY PRACTICE</p><h2>'+(editing?'Configure routines':now===d?'Today’s routines':'Review routines')+'</h2></div>'+button(editing?'Done':'Edit routines','edit',editing?'':'routines')+'</div>'+
  (editing?'<p class="muted">Choose the activity, time and days. Changes start today and keep past checkmarks intact. The app never shifts the challenge dates.</p>':sel(d)+
@@ -193,16 +228,27 @@ function click(act,value,b){
   change(z=>z.program[key][day]=!z.program[key][day]);
   if(act==='guide-light'&&get().program.light[day])flash('A lighter day is part of the program.');
  }
- if(act.startsWith('cap-')&&M.inArc(today())){
+ if(act==='season-touch'){
+   const [d,k]=value.split('|');
+   if(writable(d)&&M.seasonMode(s,d)==='holiday'&&['email','nonurgent'].includes(k))change(z=>{z.season.touch[d]??={};z.season.touch[d][k]=!z.season.touch[d][k];});
+ }
+ if(act.startsWith('personal-')&&S.planned(s,today())){
+   const day=today(), q=S.assessPersonal(s,day);
+   if(act==='personal-check'&&['room','strained'].includes(value))change(z=>z.season.personal.check={load:value,date:day});
+   if(act==='personal-log'&&q.step&&['target','light',''].includes(value))change(z=>{if(value)z.season.personal.logs[day]={level:q.step.level,track:q.step.track,status:value};else delete z.season.personal.logs[day];});
+   if(act==='personal-up'&&q.code==='increase')change(z=>S.setPersonal(z,{...q.step,level:q.step.level+1,from:day}));
+   if(act==='personal-down'&&q.step?.level>0)change(z=>S.setPersonal(z,{...q.step,level:q.step.level-1,from:day}));
+ }
+ if(act.startsWith('cap-')&&M.inArc(today())&&M.seasonMode(s,today())==='work'){
   const day=today(), rec=C.assess(s,day), current=rec.step;
   if(act==='cap-check'&&['room','strained'].includes(value))change(z=>z.capacity.check={load:value,date:day});
-  if(act==='cap-increase'&&rec.code==='increase'&&C.scheduled(day)){
+  if(act==='cap-increase'&&rec.code==='increase'&&C.scheduled(day,s)){
     if(change(z=>C.setStep(z,current.lane,current.level+1,day)))flash('Next level set. Build the same skill at the new dose.');
   }
-  if(act==='cap-ease'&&current&&current.level>0&&C.scheduled(day)&&confirm('Use the previous level for now? Your completed sessions stay in your history.')){
+  if(act==='cap-ease'&&current&&current.level>0&&C.scheduled(day,s)&&confirm('Use the previous level for now? Your completed sessions stay in your history.')){
     if(change(z=>C.setStep(z,current.lane,current.level-1,day)))flash('Lighter level set. Previous work still counts.');
   }
-  if(act==='cap-log'&&current&&C.scheduled(day)&&['target','light',''].includes(value)){
+  if(act==='cap-log'&&current&&C.scheduled(day,s)&&['target','light',''].includes(value)){
     if(change(z=>{if(value)z.capacity.logs[day]={lane:current.lane,level:current.level,status:value};else delete z.capacity.logs[day];}))flash(value==='target'?'Full dose logged.':value==='light'?'Light practice logged. It still counts as showing up.':'Practice entry cleared.');
   }
  }
@@ -227,7 +273,7 @@ function submit(f,data){
  if(k==='routine'){
    const group=getVal('group'), days=data.getAll('day').reduce((m,x)=>m|(1<<Number(x)),0);
    if(!days||!label){flash('Choose at least one day and name the activity.');return;}
-   done=change(z=>editPlan('daily',z.routines,z.routines.find(x=>x.id===id),{label,group,days,time:getVal('time'),timer:data.has('timer')?10:0},z));
+   done=change(z=>editPlan('daily',z.routines,z.routines.find(x=>x.id===id),{label,group,days,time:getVal('time'),timer:data.has('timer')?10:0,workOnly:data.has('workOnly')},z));
    if(done&&id){setEdit('routines');render();}
  }
  if(k==='reset-row'&&label){
@@ -242,9 +288,25 @@ function submit(f,data){
    done=change(z=>{const row=z.goals.find(x=>x.id===id);if(row)row.label=label;else z.goals.push({id:M.id(),label,kind:getVal('kind'),done:false,added:today()});});if(done){setEdit('');render();}
  }
 
+ if(k==='season'){
+   const range=n=>{const a=getVal(n+'From'),b=getVal(n+'Through');if(!a&&!b)return null;if(!M.isDate(a)||!M.isDate(b)||!M.inArc(a)||!M.inArc(b)||a>b)throw Error('Set a valid start and end within the 90-day arc.');return {from:a,through:b};};
+   try{
+     const holiday=range('holiday'),conference=range('conference');
+     if(holiday&&conference&&holiday.from<=conference.through&&conference.from<=holiday.through)throw Error('Break and conference dates can’t overlap.');
+     done=change(z=>{z.season.holiday=holiday;z.season.conference=conference;});if(done){setEdit('');render();}
+   }catch(e){flash(e.message);return;}
+ }
+ if(k==='season-personal'&&M.seasonMode(s,today())==='holiday'){
+   const name=getVal('name'), level=Number(getVal('level'));
+   if(!name||![0,1,2].includes(level))return;
+   const prior=S.personalStep(s,today());if(prior&&!confirm('Set a new personal baseline? Earlier practice stays saved.'))return;
+   done=change(z=>{S.setPersonal(z,{name,level,track:M.id(),from:today()});z.season.personal.check=null;});
+   if(done){setEdit('');render();}
+ }
+ if(k==='conference-note'&&writable(id)&&M.seasonMode(s,id)==='conference')done=change(z=>z.season.takeaway[id]=getVal('text'));
  if(k==='capacity'&&today()<=M.END){
   const lane=getVal('lane'), chosenLevel=getVal('baseline');
-  if(!Object.hasOwn(C.ladders,lane))return;
+  if(!C.training.includes(lane))return;
   const l=C.ladders[lane], level=chosenLevel==='lighter'?Math.max(0,l.baseline-1):chosenLevel==='higher'?Math.min(l.levels.length-1,l.baseline+2):l.baseline;
   const existing=C.latestTrack(s,M.setFrom(today()));
   if(existing&&!confirm('Start a new training baseline? Your earlier levels and practice logs will be kept.'))return;
