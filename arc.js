@@ -1,5 +1,7 @@
 import * as M from './model.js';
 import { quotes } from './quotes.js';
+import { weeks, lesson } from './program.js';
+import * as C from './capacity.js';
 import { launch } from './app.js';
 
 launch(api=>{
@@ -42,6 +44,50 @@ function routines(d,configuration=false){
     return '<section class="card list"><div class="card-head"><h3>'+H(label)+'</h3>'+(configuration?'':'<span class="counter">'+n+' / '+total+'</span>')+'</div>'+(rows.length?'':configuration?'':'<p class="muted">Nothing planned for this day.</p>')+body+'</section>';
   }).join('');
 }
+function capacityCard(now){
+ const s=get(), d=M.setFrom(now), current=C.latestTrack(s,d), live=M.inArc(now), open=getEdit()==='capacity';
+ const configure='<form data-form="capacity"><label class="field"><span>Train one skill</span><select name="lane">'+Object.entries(C.ladders).map(([k,v])=>'<option value="'+k+'" '+(k===(current?.lane??'focus')?'selected':'')+'>'+H(v.label)+'</option>').join('')+'</select></label><label class="field"><span>Starting demand</span><select name="baseline"><option value="standard">Push (recommended)</option><option value="higher">Higher (I already sustain the Push baseline)</option><option value="lighter">Lighter (I’m rebuilding capacity)</option></select></label><p><small>For focused work: 25 minutes at Push, 45 at Higher, or 15 at Lighter. You’ll train the same skill on weekdays and raise the dose one level at a time.</small></p><button class="primary">Set my starting level</button></form>';
+ const start='<p class="eyebrow">PROGRESSIVE OVERLOAD / WEEKDAY TRAINING</p><h2>Build capacity</h2>';
+ if(!current||open)return '<section class="card program capacity">'+start+
+ (current?button('Cancel','edit',''):'<p>Train one skill repeatedly. The program raises the demand only when you’ve shown you can handle the current level without giving up rest.</p>')+
+ (now<=M.END?configure:'<p>The 90-day challenge has ended.</p>')+'</section>';
+ const r=C.assess(s,d), dose=C.labelDose(current.lane,current.level), session=C.scheduled(now), log=s.capacity.logs[d], sameDose=log?.lane===current.lane&&log?.level===current.level, light=sameDose&&log.status==='light', atTarget=sameDose&&log.status==='target';
+ const notes={
+  build:'Put in five weekday sessions at this level. The first review comes after at least seven calendar days.',
+  hold:'Repeat this level. Four full sessions out of your last five are needed for the next increase.',
+  ease:'You reported that this feels strained. Hold the level or step down for recovery. Neither changes your history.',
+  review:'You’ve built the evidence. If the current level still fits without cutting sleep or rest, confirm below.',
+  increase:'Ready for the next level: '+r.next+'. You can take the increase on a weekday when you’re ready.',
+  maintain:'Keep this level steady. There’s no need to push beyond the ladder or squeeze in one last increase.'
+ };
+ const fresh=s.capacity.check?.date>=M.add(d,-6)&&s.capacity.check?.date>=current.from&&s.capacity.check?.date<=d;
+ const history=s.capacity.steps.filter(x=>x.from<=d).slice().reverse().map(x=>'<li><strong>'+H(C.ladders[x.lane].label)+' · '+H(C.labelDose(x.lane,x.level))+'</strong><small>From '+H(M.showDate(x.from))+'</small></li>').join('');
+ return '<section class="card program capacity">'+start+'<div class="between"><div><p class="eyebrow">'+H(C.ladders[current.lane].label)+'</p><p class="dose">'+H(dose)+'</p></div>'+(!live&&now>M.END?'':button('Change track','edit','capacity'))+'</div>'+
+ '<p>'+H(C.ladders[current.lane].instruction)+'</p>'+
+ (live&&session?'<div class="inline wrap">'+rowButton(atTarget?'✓ Full dose logged':'Log full dose','cap-log','target',atTarget)+rowButton(light?'✓ Light dose logged':'Log lighter practice','cap-log','light',light)+(light||atTarget?button('Undo','cap-log',''):'')+'</div>':
+ '<p class="program-note">'+(now>M.END?'Training is complete. Your levels are below.':now<M.START?'Training starts Dec 7.':'Today is a recovery day. No weekday dose to make up.')+'</p>')+
+ (live?'<div class="program-action"><strong>'+r.wins+' / '+r.sessions+' full doses in recent sessions</strong><p>'+H(notes[r.code]??'')+'</p>'+
+ '<small>Advance after at least seven days, four full sessions out of your last five planned weekdays, and a readiness check. Lighter sessions count as practice, not as full doses.</small></div>'+
+ '<details class="program-detail" '+(['review','increase','ease'].includes(r.code)?'open':'')+'><summary>Readiness &amp; next level</summary><p>Can you sustain this without cutting sleep or rest?</p><div class="inline wrap">'+rowButton('I have room','cap-check','room',fresh&&s.capacity.check.load==='room')+rowButton('I’m stretched','cap-check','strained',fresh&&s.capacity.check.load==='strained')+'</div>'+
+ '<div class="inline wrap actions">'+(r.code==='increase'&&session?button('Move up to '+r.next,'cap-increase','','primary'):'')+(session&&current.level>0?button('Step down one level','cap-ease'):'')+'</div></details>':'')+
+ '<details class="program-detail"><summary>Your level history</summary><ol class="curriculum">'+history+'</ol></details></section>';
+}
+function programCard(now){
+ const s=get(), d=M.setFrom(now), l=lesson(d), wk=M.weekStart(d), checkin=s.program.reviews[wk]??{}, live=M.inArc(now), light=s.program.light[d]===true, practice=s.program.practice[d]===true;
+ const curriculum=weeks.map((w,i)=>'<li'+(i===l.index?' aria-current="step"':'')+'><strong>Week '+(i+1)+' · '+H(w.title)+'</strong><small>'+H(w.practice)+'</small></li>').join('');
+ const phase31=l.n===31||l.n===61;
+ const moment=l.n===90?'Day 90 is a finish, not another test.':phase31?'Phase change: review first. A new phase doesn’t require a bigger plan.':now<M.START?'Preview the first week. Your program starts Dec 7.':now>M.END?'The 90-day program has ended. You can revisit the practices below.':'';
+ return '<section class="card program"><p class="eyebrow">THE PROGRAM / WEEK '+(l.index+1)+' OF 13</p><h2>'+H(l.title)+'</h2>'+
+ (moment?'<p class="program-note">'+H(moment)+'</p>':'')+
+ '<div class="program-action"><strong>Practice '+(light?'the minimum':'this week')+'</strong><p>'+H(light?l.minimum:l.practice)+'</p></div>'+
+ (live?'<div class="program-action"><strong>'+H(l.cue[0])+'</strong><p>'+H(l.cue[1])+'</p><div class="inline wrap">'+
+ rowButton(practice?'✓ Practice done':'Mark practice done','guide-practice','',practice)+
+ rowButton(light?'Use regular plan':'Use lighter plan today','guide-light','',light)+'</div></div>':'')+
+ (live?'<details class="program-detail" '+((M.weekday(d)===6||phase31||l.n===90||!!checkin.load)?'open':'')+'><summary>Weekly reflection</summary><p>'+H(l.review)+'</p>'+
+ '<form data-form="guide-review"><fieldset class="bare"><legend>What did the week feel like?</legend><label class="mini"><input type="radio" name="load" value="room" '+(checkin.load==='room'?'checked':'')+' required> This week felt sustainable.</label><label class="mini"><input type="radio" name="load" value="full" '+(checkin.load==='full'?'checked':'')+'> This week stretched me.</label></fieldset>'+area('Note (optional)','note',checkin.note??'')+'<button class="quiet">Save check-in</button></form>'+
+ '</details>':'')+
+ '<details class="program-detail"><summary>See the 13-week program</summary><ol class="curriculum">'+curriculum+'</ol></details></section>';
+}
 function todayView(){
  const s=get(), d=chosen(), now=today(), num=M.arcDay(now), editing=getEdit()==='routines'||s.routines.some(r=>r.id===getEdit());
  const [done,total]=M.tally(s,d), pct=M.percent(done,total), elapsed=M.percent(num,90);
@@ -49,7 +95,7 @@ function todayView(){
  const missed=M.inArc(now)&&yt>0&&yd<yt&&!s.resumes[now];
  const stateNote=now<M.START?'The fixed start is Dec 7. You can set up your routines now.':now>M.END?'The arc is complete. You can still review or update your history.':'';
  return '<section class="hero arc">'+art()+'<div class="hero-copy"><p class="eyebrow">DEC 07, 2026 – MAR 06, 2027</p><h1>Winter Arc<span>.</span></h1><p>'+H(M.climb(num))+' · '+H(M.phase(num))+'</p><div class="hero-meter"><span>'+(!num?'Begins Dec 7':'Day '+num+' / 90')+'</span><span>'+elapsed+'%</span></div>'+bar(elapsed)+'</div></section>'+
- (stateNote?'<p class="card muted">'+H(stateNote)+'</p>':'')+
+ (stateNote?'<p class="card muted">'+H(stateNote)+'</p>':'')+capacityCard(now)+programCard(now)+
  '<div class="inline wrap">'+button('Progress & rewards','tab','progress','chip')+button('Breaking the Cycle','private','','chip')+'</div>'+
  '<div class="section-head"><div><p class="eyebrow">DAILY PRACTICE</p><h2>'+(editing?'Configure routines':now===d?'Today’s routines':'Review routines')+'</h2></div>'+button(editing?'Done':'Edit routines','edit',editing?'':'routines')+'</div>'+
  (editing?'<p class="muted">Choose the activity, time and days. Changes start today and keep past checkmarks intact. The app never shifts the challenge dates.</p>':sel(d)+
@@ -141,6 +187,25 @@ function editPlan(kind,list,row,vals,s){
 }
 function click(act,value,b){
  const s=get(), d=chosen();
+
+ if(M.inArc(today())&&(act==='guide-practice'||act==='guide-light')){
+  const day=today(), key=act==='guide-practice'?'practice':'light';
+  change(z=>z.program[key][day]=!z.program[key][day]);
+  if(act==='guide-light'&&get().program.light[day])flash('A lighter day is part of the program.');
+ }
+ if(act.startsWith('cap-')&&M.inArc(today())){
+  const day=today(), rec=C.assess(s,day), current=rec.step;
+  if(act==='cap-check'&&['room','strained'].includes(value))change(z=>z.capacity.check={load:value,date:day});
+  if(act==='cap-increase'&&rec.code==='increase'&&C.scheduled(day)){
+    if(change(z=>C.setStep(z,current.lane,current.level+1,day)))flash('Next level set. Build the same skill at the new dose.');
+  }
+  if(act==='cap-ease'&&current&&current.level>0&&C.scheduled(day)&&confirm('Use the previous level for now? Your completed sessions stay in your history.')){
+    if(change(z=>C.setStep(z,current.lane,current.level-1,day)))flash('Lighter level set. Previous work still counts.');
+  }
+  if(act==='cap-log'&&current&&C.scheduled(day)&&['target','light',''].includes(value)){
+    if(change(z=>{if(value)z.capacity.logs[day]={lane:current.lane,level:current.level,status:value};else delete z.capacity.logs[day];}))flash(value==='target'?'Full dose logged.':value==='light'?'Light practice logged. It still counts as showing up.':'Practice entry cleared.');
+  }
+ }
  if(act==='favorite')change(z=>{const i=Number(value);z.favorites=z.favorites.includes(i)?z.favorites.filter(j=>j!==i):[...z.favorites,i];});
  if(act==='private'||act==='workout')go(act);
  if(act==='pick-private'&&writable(value)){setDate(value);render();document.querySelector('#private-log')?.scrollIntoView({block:'nearest'});}
@@ -175,6 +240,19 @@ function submit(f,data){
  }
  if(k==='goal'&&label){
    done=change(z=>{const row=z.goals.find(x=>x.id===id);if(row)row.label=label;else z.goals.push({id:M.id(),label,kind:getVal('kind'),done:false,added:today()});});if(done){setEdit('');render();}
+ }
+
+ if(k==='capacity'&&today()<=M.END){
+  const lane=getVal('lane'), chosenLevel=getVal('baseline');
+  if(!Object.hasOwn(C.ladders,lane))return;
+  const l=C.ladders[lane], level=chosenLevel==='lighter'?Math.max(0,l.baseline-1):chosenLevel==='higher'?Math.min(l.levels.length-1,l.baseline+2):l.baseline;
+  const existing=C.latestTrack(s,M.setFrom(today()));
+  if(existing&&!confirm('Start a new training baseline? Your earlier levels and practice logs will be kept.'))return;
+  done=change(z=>{C.setStep(z,lane,level,M.setFrom(today()));z.capacity.check=null;});
+  if(done){setEdit('');render();}
+ }
+ if(k==='guide-review'&&M.inArc(today())&&['room','full'].includes(getVal('load'))){
+  done=change(z=>z.program.reviews[M.weekStart(today())]={load:getVal('load'),note:getVal('note').slice(0,1000)});
  }
  if(k==='proof'&&writable(id))done=change(z=>z.proof[id]=getVal('text'));
  if(k==='why')done=change(z=>{for(const key of Object.keys(why))z.why[key]=getVal(key);});

@@ -38,7 +38,7 @@ export function defaults(){
     ...records([['Close or capture open commitments','',31],['Review tomorrow’s calendar','',31],['Pick tomorrow’s first priority','',31],['Set work aside','',31]],'shutdown'),
     ...records([['Unwind and move'],['Dinner','19:30'],['Clean for 10 minutes','19:50',127,10],['Prepare tomorrow’s food, clothes and workout','20:00'],['Tea, shower and wind down','20:15'],['Vitamins'],['In bed','21:00'],['Reading','21:10'],['Lights out','21:30']],'evening')],
   reset:['Laundry and prepare clothes','Grocery delivery and food prep','Clean','Self-care','Prepare outfits (Saturday)','Plan work priorities','Review calendar and appointments','Plan workouts','Fun, especially outdoors','Thrifting or shopping','Sunday morning plans','Library'].map((label,i)=>({id:'reset-'+i,label,from:START})),
-  split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},rewards:{},claimed:{},resumes:{},timer:null,private:{name:'',logs:{}}};
+  split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},rewards:{},claimed:{},resumes:{},timer:null,private:{name:'',logs:{}}};
 }
 export function active(row,d){return row.from<=d&&(!row.until||d<row.until)}
 export function plan(s,d){return s.routines.filter(r=>active(r,d)&&(r.days&(1<<weekday(d))))}
@@ -80,7 +80,20 @@ export function normalize(o){
   base.weeklyReward=cleanText(o.weeklyReward,500);
   base.weeklyRewards=dated(o.weeklyRewards,x=>cleanText(x,500));
   base.milestoneSeen=boolMap(o.milestoneSeen);
+  base.program={
+    practice:dated(o.program?.practice,x=>x===true),
+    light:dated(o.program?.light,x=>x===true),
+    reviews:dated(o.program?.reviews,x=>({load:['room','full'].includes(x?.load)?x.load:'',note:cleanText(x?.note,1000)})),
+    adopted:Object.fromEntries(Object.entries(boolMap(o.program?.adopted)).filter(([k])=>k==='momentum'||k==='consolidation'))
+  };
   base.rewards=Object.fromEntries([7,30,60,90].map(k=>[k,cleanText(o.rewards?.[k],500)]));
+  const limits={focus:9,attention:9,follow:8};
+  const validLevel=x=>isObject(x)&&Object.hasOwn(limits,x.lane)&&Number.isInteger(x.level)&&x.level>=0&&x.level<limits[x.lane];
+  base.capacity={
+    steps:list(o.capacity?.steps).filter(x=>validLevel(x)&&isDate(x.from)&&inArc(x.from)).map(x=>({lane:x.lane,level:x.level,from:x.from})).sort((a,b)=>a.from.localeCompare(b.from)),
+    logs:Object.fromEntries(Object.entries(dated(o.capacity?.logs,x=>x)).filter(([,x])=>validLevel(x)&&['target','light'].includes(x.status)).map(([k,x])=>[k,{lane:x.lane,level:x.level,status:x.status}])),
+    check:isDate(o.capacity?.check?.date)&&inArc(o.capacity.check.date)&&['room','strained'].includes(o.capacity.check.load)?{date:o.capacity.check.date,load:o.capacity.check.load}:null
+  };
   base.claimed=boolMap(o.claimed);
   base.resumes=dated(o.resumes,x=>x===true);
   base.timer=Number.isFinite(o.timer)?o.timer:null;
