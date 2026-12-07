@@ -2,7 +2,7 @@ import * as M from './model.js';
 let state, storageIssue='';
 try {const raw=localStorage.getItem(M.KEY); state=raw?M.normalize(JSON.parse(raw)):M.defaults();}
 catch {state=M.defaults(); storageIssue='Saved data couldn’t be read. It has not been overwritten. Use Settings to restore a backup.';}
-let protect=!!storageIssue, view=state.prepDone?'today':'prep', edit='', previous='today', selected='', selectedWeek='';
+let protect=!!storageIssue, view=state.prepDone?'today':'prep', edit='', previous='today', selected='';
 const screen=document.querySelector('#screen'), nav=document.querySelector('#nav'), toast=document.querySelector('#toast');
 const H=M.escape, button=(text,act,value='',cls='quiet')=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-value="'+H(value)+'">'+H(text)+'</button>';
 let toastTimer, clockDate=M.key(), arc=null;
@@ -50,12 +50,12 @@ function prep(){
 }
 function render(){
   applyPhoto();
-  nav.hidden=!state.prepDone; nav.innerHTML=state.prepDone?[['today','Today','◉'],['reset','Weekly reset','↺'],['goals','Goals','◇'],['progress','Progress','↗'],['why','My why','✧']].map(([n,label,icon])=>'<button type="button" data-act="tab" data-value="'+n+'"'+(view===n?' aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join(''):'';
+  nav.hidden=!state.prepDone; nav.innerHTML=state.prepDone?[['today','Today','◉'],['progress','Progress','↗']].map(([n,label,icon])=>'<button type="button" data-act="tab" data-value="'+n+'"'+(view===n?' aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join(''):'';
   const banner=storageIssue?'<p class="warning" role="alert">'+H(storageIssue)+'</p>':'';
   screen.innerHTML=banner+(view==='prep'?prep():view==='settings'?settings():arc?arc.render(view):'<h1>Winter Arc</h1>');
-  arc?.tick();
+
 }
-function settings(){return '<p class="eyebrow">DEVICE / DATA</p><h1>Settings</h1><section class="card"><h2>Background photo</h2><p>Choose a photo from this device. It never leaves the app unless you include it in a backup.</p><label class="file">Choose a photo<input type="file" id="photo" accept="image/*"></label>'+(state.photo?button('Remove background photo','remove-photo'):'')+'</section><section class="card"><h2>Backups</h2><p>Your entries are stored in this browser on this device. Clearing site data, changing the site URL, or reinstalling can remove access to them. Keep a backup somewhere you control.</p><label class="check"><input id="private-export" type="checkbox"><span>Include private Breaking the Cycle data</span></label>'+'<label class="check"><input id="photo-export" type="checkbox"><span>Include background photo</span></label>'+button('Export JSON','export','','primary')+'<label class="file">Restore backup or load starter setup<input type="file" id="import" accept=".json,application/json"></label><small>Restoring a backup replaces current non-private entries. A backup that excludes private data leaves your current private tracker untouched. A starter setup adds missing preset items without restoring history.</small></section><section class="card"><h2>On your iPhone</h2><p>Open your published site in Safari, tap Share, then Add to Home Screen. Open the Home Screen icon before entering your private habit. If you entered data in Safari first and it isn’t visible from the icon, export it from Safari and restore it in the installed app.</p><p id="offline-note">Offline access is prepared after the first successful online load.</p></section>'+button('View Prep Day','tab','prep')+button('Back','back');}
+function settings(){return '<p class="eyebrow">DEVICE / DATA</p><h1>Settings</h1><section class="card"><h2>Background photo</h2><p>Choose a photo from this device. It never leaves the app unless you include it in a backup.</p><label class="file">Choose a photo<input type="file" id="photo" accept="image/*"></label>'+(state.photo?button('Remove background photo','remove-photo'):'')+'</section><section class="card"><h2>Backups</h2><p>Your entries are stored in this browser on this device. Clearing site data, changing the site URL, or reinstalling can remove access to them. Keep a backup somewhere you control.</p>' +(state.private.name||Object.keys(state.private.logs).length?'<label class="check"><input id="private-export" type="checkbox"><span>Include saved private tracker data</span></label>':'') +''+'<label class="check"><input id="photo-export" type="checkbox"><span>Include background photo</span></label>'+button('Export JSON','export','','primary')+'<label class="file">Restore backup or load starter setup<input type="file" id="import" accept=".json,application/json"></label><small>Restoring a backup replaces current non-private entries. A backup that excludes private data leaves your current private tracker untouched. A starter setup adds missing preset items without restoring history.</small></section><section class="card"><h2>On your iPhone</h2><p>Open your published site in Safari, tap Share, then Add to Home Screen. Open the Home Screen icon before entering your private habit. If you entered data in Safari first and it isn’t visible from the icon, export it from Safari and restore it in the installed app.</p><p id="offline-note">Offline access is prepared after the first successful online load.</p></section>'+button('View Prep Day','tab','prep')+button('Back','back');}
 function download(){const include=document.querySelector('#private-export')?.checked===true;const file=new Blob([JSON.stringify(M.backup(state,include,document.querySelector('#photo-export')?.checked===true),null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='winter-arc-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),8000);flash('Backup ready. Choose where to save it.');}
 async function restore(file){if(!file)return;
  try{if(file.size>8_000_000)throw Error('That file is too large for a Winter Arc backup.');const raw=JSON.parse(await file.text());
@@ -94,19 +94,18 @@ document.addEventListener('change',e=>{const x=e.target;if(x.id==='import'){cons
  }
  else arc?.input(x);
 });
-document.addEventListener('input',e=>arc?.draft(e.target));
-function timeTick(){const d=M.key();if(clockDate!==d){clockDate=d;render();if(view==='today')arc?.revealMilestone();}arc?.tick();}
+function timeTick(){const d=M.key();if(clockDate!==d){clockDate=d;render();if(view==='today')arc?.revealMilestone();}}
 setInterval(timeTick,1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)timeTick();});
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
-export function launch(factory){arc=factory({get:()=>state,button,check,sortable,change,save,go,render,flash,celebrate,getEdit:()=>edit,setEdit:v=>edit=v,getDate:()=>selected,setDate:v=>selected=v,getWeek:()=>selectedWeek,setWeek:v=>selectedWeek=v});render();if(view==='today')arc?.revealMilestone();}
+export function launch(factory){arc=factory({get:()=>state,button,check,sortable,change,save,go,render,flash,celebrate,getEdit:()=>edit,setEdit:v=>edit=v,getDate:()=>selected,setDate:v=>selected=v});render();if(view==='today')arc?.revealMilestone();}
 render();
 
 // Only handles suppress touch scrolling; the rest of each row scrolls normally.
 function moveRow(group,from,to){
  if(from===to)return;
  const done=change(s=>{
-  const rows=group==='prep'?s.prep:group==='reset'?s.reset:group.startsWith('goal:')?s.goals:s.routines;
+  const rows=group==='prep'?s.prep:s.routines;
   const a=rows.findIndex(x=>x.id===from),b=rows.findIndex(x=>x.id===to);
   if(a<0||b<0)return;
   rows.splice(b,0,rows.splice(a,1)[0]);
