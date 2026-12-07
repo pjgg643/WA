@@ -1,0 +1,24 @@
+# Winter Arc
+
+A static, offline-capable progressive web app. No build step, dependencies, accounts, analytics, or remote data store. The prep screen is dated December 6, 2026; the challenge covers December 7, 2026 through March 6, 2027, inclusive, in the device's local calendar. Clearing the mountain never changes those dates.
+
+## Publish the app code only
+
+1. Create or choose a **dedicated** GitHub repository. Extract the code ZIP and commit its contents, including the hidden `.nojekyll` file, at the repository root. The root should contain `index.html`. Do not commit any starter setup or exported backup.
+2. In the repository choose **Settings → Pages → Deploy from a branch → main → /(root)** and Save. Use the HTTPS URL GitHub shows there. See [GitHub's publishing instructions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+3. On iPhone, open that URL in Safari. Choose Share → Add to Home Screen, enable Open as Web App if offered, then Add. Launch from the icon while online once. See [Apple's installation instructions](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios).
+4. From the installed app, open **Settings & backups**. Before logging anything, import the separately supplied **starter JSON** to load the tailored routine. Enter the elimination habit in **Progress → Breaking the Cycle** after clearing the mountain. Never upload the starter or backup to GitHub.
+
+The GitHub Pages app files may be publicly viewable. They contain no personalized starter, private habit name, reflections, or history. Hosting the code does not make app use anonymous to the host: GitHub can receive normal page requests. No logged activity or personal entries is sent by the app.
+
+## Backups and privacy
+
+Data is stored in localStorage on this device. Keep the same installed icon and site URL. Safari and an installed app can have separate data stores; if so, move data with export/import. Clearing site data, changing URLs, uninstalling, or automatic storage cleanup can affect access. Export regularly. Standard backups omit the entire Breaking the Cycle section. Enable the checkbox only if you want the private name and history in the file. Exports are plain JSON; other entered data such as reflections is also readable. Save them to a location you trust (choose “On My iPhone” if you don’t want iCloud storage). The private view is not PIN-locked. Normal imports restore your backup; starter imports fill unmodified routine slots and add missing presets without touching existing history.
+
+## How progress works
+
+Daily consistency is the number of checked scheduled items divided by scheduled items through the current local day. Weekly reset completion is shown separately. Calendar milestones are fixed. An unlogged day is not a lapse and missed commitments do not reset anything. Before Day 1 the dashboard allows setup without logging future checkmarks. Study the prior dates using the Today date picker or the private calendar. The ten-minute timer survives closing the app but does not guarantee an alert if the Home Screen app is closed or backgrounded.
+
+## Maintain and test
+
+Serve the folder locally over localhost, e.g. `python -m http.server 8000`, then open http://localhost:8000 (opening the HTML file directly will not run the PWA). Layout and styling are in `style.css`, HTML and navigation in `index.html` and `app.js`, arc views in `arc.js`, persistence and civil-date logic in `model.js`, and daily quotes in `quotes.js`. Update the cache version in `sw.js` whenever you release modified shell files. Close all app windows and reopen after the new worker has installed to get the new version. Use a dedicated origin/repository for personal apps; never install unknown scripts on the same origin.
