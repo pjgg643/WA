@@ -1,16 +1,17 @@
 export const KEY='winter-arc.v1:'+new URL('./',import.meta.url).pathname;
-export const START='2026-12-07';
-export const END='2027-03-06';
-export const PREP='2026-12-06';
+export const START='2026-12-08';
+export const END='2027-03-07';
+export const PREP='2026-12-07';
 export const holidayDefault={from:'2026-12-19',through:'2027-01-03'};
 export const DAY=86400000;
 export const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 export const CATEGORIES={morning:'Morning routine',work:'Workday',shutdown:'Work shutdown',evening:'Evening routine',habits:'Daily habits'};
-export const MOUNTAIN={
-  Work:['Address genuinely urgent outstanding work.','Organize remaining open work commitments.',"Establish Monday’s priorities.",'Prepare materials needed for the workweek.'],
-  'Home & environment':['Clean and reset living space.','Do laundry.','Prepare clothes and outfits.','Order groceries.','Meal plan / prepare food.'],
-  Personal:['Self-care.','Prepare gym clothes and equipment.','Prepare sauna bag.','Reset bedroom and nighttime environment.','Get to bed on time.']
-};
+export const STAGES=[{id:2,day:31,title:'Momentum'},{id:3,day:61,title:'Consolidation'}];
+export const stageDate=stage=>add(START,stage===2?30:60);
+export const stageOpens=stage=>add(stageDate(stage),-7);
+export const stageCanPlan=(stage,d)=>d>=stageOpens(stage)&&d<=(stage===2?add(stageDate(3),-1):END);
+export const historyDate=d=>d>=PREP&&d<=END;
+export const photoOK=s=>typeof s==='string'&&s.length<=610000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(s);
 export function key(d=new Date()){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 export const ordinal=d=>Math.round(Date.parse(d+'T00:00:00Z')/DAY);
 export const fromOrdinal=n=>new Date(n*DAY).toISOString().slice(0,10);
@@ -30,13 +31,13 @@ export const percent=(a,b)=>b?Math.round(a/b*100):0;
 export const setFrom=d=>d<START?START:d>END?END:d;
 export const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function defaults(){
-  const m=Object.entries(MOUNTAIN).flatMap(([group,list],g)=>list.map((label,i)=>({id:'mount-'+g+'-'+i,group,label,done:false})));
   const records=(data,group)=>data.map(([label,time='',days=127,timer=0],i)=>({id:group+'-'+i,label,group,time,days,timer,from:START}));
-  return {version:1,mountain:m,cleared:null,
+  return {version:1,mountain:[],prep:[],prepDone:null,photo:null,stagePlans:{},
   routines:[
     ...records([['Breakfast, stretch and meditate','05:30'],['Personal time','05:45'],['Email or appointment preparation','06:00',31],['Workout','06:30'],['Shower, breakfast and get ready','07:15'],['Open windows for plants'],['Leave for the office (8:00–8:15 a.m.)','08:00',31]],'morning'),
     ...records([['Deep work and appointment preparation','09:00',31],['Appointments and professional work','10:30',31],['Weekly routine, priority work or studying','10:30',17],['Post-appointment work','17:00',31],['Professional development','',31]],'work'),
     ...records([['Close or capture open commitments','',31],['Review tomorrow’s calendar','',31],['Pick tomorrow’s first priority','',31],['Set work aside','',31]],'shutdown'),
+    ...records([['FBYT & Pin during Freedom breaks only']],'habits'),
     ...records([['Unwind and move'],['Dinner','19:30'],['Clean for 10 minutes','19:50',127,10],['Prepare tomorrow’s food, clothes and workout','20:00'],['Tea, shower and wind down','20:15'],['Vitamins'],['In bed','21:00'],['Reading','21:10'],['Lights out','21:30']],'evening')],
   reset:['Laundry and prepare clothes','Grocery delivery and food prep','Clean','Self-care','Prepare outfits (Saturday)','Plan work priorities','Review calendar and appointments','Plan workouts','Fun, especially outdoors','Thrifting or shopping','Sunday morning plans','Library'].map((label,i)=>({id:'reset-'+i,label,from:START})),
   split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},season:{holiday:{...holidayDefault},conference:null,touch:{},takeaway:{},personal:{steps:[],logs:{},check:null}},rewards:{},claimed:{},resumes:{},timer:null,private:{name:'',logs:{}}};
@@ -65,14 +66,21 @@ const cleanText=(v,max=2000)=>typeof v==='string'?v.slice(0,max):'';
 const safeId=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(x)&&!['__proto__','constructor','prototype'].includes(x);
 const list=v=>Array.isArray(v)?v.slice(0,2500):[];
 const boolMap=v=>Object.fromEntries(Object.entries(isObject(v)?v:{}).filter(([k,b])=>safeId(k)&&b===true));
-const dated=(v,fn)=>Object.fromEntries(Object.entries(isObject(v)?v:{}).filter(([k])=>isDate(k)&&inArc(k)).map(([k,x])=>[k,fn(x)]));
+const dated=(v,fn)=>Object.fromEntries(Object.entries(isObject(v)?v:{}).filter(([k])=>isDate(k)&&historyDate(k)).map(([k,x])=>[k,fn(x)]));
 export function normalize(o){
-  if(!isObject(o)||o.version!==1||!Array.isArray(o.mountain)||!Array.isArray(o.routines)||!Array.isArray(o.reset))throw Error('This is not a supported Winter Arc backup.');
+  if(!isObject(o)||o.version!==1||!Array.isArray(o.routines)||!Array.isArray(o.reset))throw Error('This is not a supported Winter Arc backup.');
   const base=defaults();
   const rows=(v,fn)=>{const seen=new Set();return list(v).filter(x=>isObject(x)&&safeId(x.id)&&typeof x.label==='string'&&x.label.trim()&&!seen.has(x.id)&&seen.add(x.id)).map(x=>fn({...x,label:cleanText(x.label,180)}));};
   const dates=x=>({from:isDate(x.from)?x.from:START,...(isDate(x.until)?{until:x.until}:{})});
-  base.mountain=rows(o.mountain,x=>({id:x.id,label:x.label,group:Object.hasOwn(MOUNTAIN,x.group)?x.group:'Personal',done:x.done===true}));
-  base.cleared=typeof o.cleared==='string'&&Number.isFinite(Date.parse(o.cleared))?o.cleared:null;
+  // Keep prior preparation records separate from the new, blank Prep Day.
+  base.mountain=rows(o.mountain,x=>({id:x.id,label:x.label,group:cleanText(x.group,80),done:x.done===true}));
+  base.prep=rows(o.prep,x=>({id:x.id,label:x.label,done:x.done===true}));
+  base.prepDone=typeof o.prepDone==='string'&&Number.isFinite(Date.parse(o.prepDone))?o.prepDone:null;
+  base.photo=photoOK(o.photo)?o.photo:null;
+  base.stagePlans=Object.fromEntries(STAGES.flatMap(({id})=>{
+    const x=o.stagePlans?.[id];
+    return x&&['hold','habit','goal'].includes(x.type)?[[id,{type:x.type,kind:x.kind==='Work'?'Work':'Personal',label:cleanText(x.label,180),rowId:safeId(x.rowId)?x.rowId:null}]]:[];
+  }));
   base.routines=rows(o.routines,x=>({id:x.id,label:x.label,group:Object.hasOwn(CATEGORIES,x.group)?x.group:'habits',time:/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x.time)?x.time:'',days:Number.isInteger(x.days)&&x.days>=1&&x.days<=127?x.days:127,timer:x.timer===10?10:0,...(typeof x.workOnly==='boolean'?{workOnly:x.workOnly}:{}),...dates(x)}));
   base.reset=rows(o.reset,x=>({id:x.id,label:x.label,...dates(x)}));
   base.split=base.split.map((v,i)=>cleanText(o.split?.[i],80)||v);
@@ -80,7 +88,7 @@ export function normalize(o){
   base.resetChecks=dated(o.resetChecks,boolMap);
   base.proof=dated(o.proof,x=>cleanText(x));
   base.why=Object.fromEntries(['doing','life','repeating','prove','sacrifice'].map(k=>[k,cleanText(o.why?.[k],4000)]));
-  base.goals=rows(o.goals,x=>({id:x.id,label:x.label,kind:x.kind==='Work'?'Work':'Personal',done:x.done===true,added:isDate(x.added)?x.added:START}));
+  base.goals=rows(o.goals,x=>({id:x.id,label:x.label,kind:x.kind==='Work'?'Work':'Personal',done:x.done===true,added:isDate(x.added)?x.added:START,...(isDate(x.from)?{from:x.from}:{})}));
   base.favorites=[...new Set(list(o.favorites).filter(x=>Number.isInteger(x)&&x>=0&&x<40))];
   base.weeklyTarget=Number.isFinite(o.weeklyTarget)?Math.max(1,Math.min(99,Math.round(o.weeklyTarget))):75;
   base.weeklyReward=cleanText(o.weeklyReward,500);
@@ -120,10 +128,11 @@ export function normalize(o){
   base.private={name:cleanText(o.private?.name,180),logs:Object.fromEntries(Object.entries(dated(o.private?.logs,x=>x)).filter(([,v])=>v==='abstained'||v==='lapse'))};
   return base;
 }
-export function backup(s,includePrivate=false){const data=JSON.parse(JSON.stringify(s)); if(!includePrivate)delete data.private; return {format:'winter-arc-backup',version:1,data};}
+export function backup(s,includePrivate=false,includePhoto=false){const data=JSON.parse(JSON.stringify(s)); if(!includePrivate)delete data.private; if(!includePhoto)delete data.photo; return {format:'winter-arc-backup',version:1,data};}
 export function recover(raw,previous){
   if(raw?.format!=='winter-arc-backup'||raw.version!==1)throw Error('Choose a Winter Arc JSON backup.');
   const next=normalize(raw.data);
   if(!Object.hasOwn(raw.data,'private'))next.private=previous.private;
+  if(!Object.hasOwn(raw.data,'photo'))next.photo=previous.photo;
   return next;
 }

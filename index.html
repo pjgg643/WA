@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#08080b">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="description" content="A private, offline-capable 90-day consistency journal.">
@@ -15,6 +15,7 @@
 <script type="module" src="./arc.js"></script>
 </head>
 <body>
+<div class="backdrop" aria-hidden="true"><img id="backdrop-photo" alt="" hidden></div>
 <a class="skip" href="#screen">Skip to content</a>
 <header class="top"><div class="top-inner"><button class="brand" type="button" data-act="home"><span class="mark" aria-hidden="true">◬</span> WINTER ARC</button><button class="quiet" type="button" data-act="settings">Settings &amp; backups</button></div></header>
 <main id="screen" tabindex="-1"></main>

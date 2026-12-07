@@ -1,12 +1,11 @@
 import * as M from './model.js';
-import { quotes } from './quotes.js';
 import { weeks, lesson } from './program.js';
 import * as C from './capacity.js';
 import * as S from './season.js';
 import { launch } from './app.js';
 
 launch(api=>{
-const {get,button,check,art,change,go,render,flash,celebrate,getEdit,setEdit,getDate,setDate,getWeek,setWeek}=api;
+const {get,button,check,sortable,change,go,render,flash,celebrate,getEdit,setEdit,getDate,setDate,getWeek,setWeek}=api;
 const H=M.escape;
 const why={
  doing:'Why am I doing this?',
@@ -29,22 +28,56 @@ const bar=p=>'<progress max="100" value="'+p+'" aria-label="Completion '+p+' per
 const time=t=>t?new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:'UTC'}).format(new Date('2000-01-01T'+t+':00Z')):'';
 const sel=(d,act='date')=>'<label class="date-field"><span>Review day</span><input type="date" data-field="'+act+'" min="'+M.START+'" max="'+M.setFrom(latest())+'" value="'+d+'"></label>';
 const rowButton=(label,a,v,active=false)=>'<button class="chip'+(active?' selected':'')+'" type="button" data-act="'+a+'" data-value="'+H(v)+'" aria-pressed="'+active+'">'+H(label)+'</button>';
-function qIndex(){return (Math.max(0,M.dayNumber(today())-1))%quotes.length;}
-function quote(){const s=get(), n=qIndex();return '<section class="card quote"><p class="eyebrow">A THOUGHT FOR TODAY</p><blockquote>“'+H(quotes[n])+'”</blockquote>'+rowButton(s.favorites.includes(n)?'★ Saved':'☆ Save quote','favorite',n,s.favorites.includes(n))+'</section>';}
 function routineForm(row,group){
   const mask=row?.days??(group==='work'||group==='shutdown'?31:127);
   return '<form class="configure" data-form="routine" data-id="'+H(row?.id??'')+'"><input type="hidden" name="group" value="'+group+'">'+field('Activity','label',row?.label??'','maxlength="180" required')+field('Time (optional)','time',row?.time??'','type="time"')+'<fieldset><legend>Days</legend><div class="day-toggle">'+M.DAYS.map((d,i)=>'<label><input type="checkbox" name="day" value="'+i+'" '+(mask&(1<<i)?'checked':'')+'><span>'+d+'</span></label>').join('')+'</div></fieldset><label class="mini"><input type="checkbox" name="timer" '+(row?.timer?'checked':'')+'> Show a 10-minute timer</label><label class="mini"><input type="checkbox" name="workOnly" '+(row&&M.isWorkRoutine(row)?'checked':'')+'> Hide on break and conference days</label><div class="inline actions"><button class="primary">'+(row?'Save activity':'Add activity')+'</button>'+(row?button('Remove','routine-remove',row.id):'')+'</div></form>';
 }
-function routines(d,configuration=false){
-  const s=get(), date=configuration?M.setFrom(today()):d;
-  return Object.entries(M.CATEGORIES).map(([g,label])=>{
-    const rows=(configuration?s.routines.filter(r=>M.active(r,date)&&r.group===g):M.plan(s,d).filter(r=>r.group===g));
-    const [n,total]=M.tally(s,d,g);
-    if(!configuration&&M.seasonMode(s,d)!=='work'&&(g==='work'||g==='shutdown'))return '';
-    const body=configuration?rows.map(r=>'<div class="config-item">'+(getEdit()===r.id?routineForm(r,g):'<div class="between"><span>'+H(r.label)+(r.time?' <small>'+H(time(r.time))+'</small>':'')+'</span>'+button('Edit','edit',r.id)+'</div>')+'</div>').join('')+routineForm(null,g):
-      rows.map(r=>'<div class="task-line">'+check(r.label,'daily',r.id,!!s.checks[d]?.[r.id],time(r.time))+(r.timer&&writable(d)&&d===M.setFrom(today())&&today()<=M.END?'<div class="timer">'+button(s.timer?'Reset timer':'Start 10-minute timer','timer',r.id)+button('Stop','timer-stop')+'<output data-timer-value aria-label="Time remaining"></output></div>':'')+'</div>').join('');
-    return '<section class="card list"><div class="card-head"><h3>'+H(label)+'</h3>'+(configuration?'':'<span class="counter">'+n+' / '+total+'</span>')+'</div>'+(rows.length?'':configuration?'':'<p class="muted">Nothing planned for this day.</p>')+body+'</section>';
-  }).join('');
+function routineCard(d,g){
+ const s=get(), label=M.CATEGORIES[g], q='routine:'+g, e=getEdit(), date=M.setFrom(today());
+ const editable=d===date&&today()<=M.END, configuration=editable&&(e===q||s.routines.some(r=>r.id===e&&r.group===g));
+ const rows=configuration?s.routines.filter(r=>M.active(r,date)&&r.group===g):M.plan(s,d).filter(r=>r.group===g);
+ const [n,total]=M.tally(s,d,g);
+ const body=rows.map(r=>{
+   const content=configuration?(e===r.id?routineForm(r,g):'<div class="between"><span>'+H(r.label)+(r.time?' <small>'+H(time(r.time))+'</small>':'')+'</span>'+button('Edit','edit',r.id)+'</div>'):
+   '<div class="task-line">'+check(r.label,'daily',r.id,!!s.checks[d]?.[r.id],time(r.time))+(r.timer&&writable(d)&&d===date?'<div class="timer">'+button(s.timer?'Reset timer':'Start 10-minute timer','timer',r.id)+button('Stop','timer-stop')+'<output data-timer-value aria-label="Time remaining"></output></div>':'')+'</div>';
+   return editable?sortable(q,r.id,content):content;
+ }).join('');
+ return '<section class="card list routine-card" data-group="'+g+'"><div class="card-head"><h2>'+H(label)+'</h2><div class="inline"><span class="counter">'+n+' / '+total+'</span>'+(editable?button(configuration?'Done':'Edit','edit',configuration?'':q):'')+'</div></div>'+
+ (configuration?'<p class="reorder-note">Drag ⠿ to reorder. Text, times and days are editable.</p>':rows.length?'':'<p>No items scheduled.</p>')+
+ (configuration?body+routineForm(null,g):'<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
+}
+const practiceGroups=[['morning','AM routine','red'],['habits','Daily habits','green'],['evening','PM routine','blue']];
+function monthCard(d){
+ const s=get(), month=d.slice(0,7)+'-01';
+ const [y,m]=month.split('-').map(Number), end=M.add(new Date(Date.UTC(y,m,1)).toISOString().slice(0,10),-1);
+ const thru=latest()<end?latest():end;
+ const range=Array.from({length:Math.max(0,M.difference(thru,month)+1)},(_,i)=>M.add(month,i)).filter(M.inArc);
+ const sums=practiceGroups.map(([g])=>range.reduce(([x,y],day)=>{const [a,b]=M.tally(s,day,g);return [x+a,y+b];},[0,0]));
+ const rings=practiceGroups.map(([g,label,color],i)=>{
+   const [done,total]=sums[i],pct=M.percent(done,total);
+   return '<div class="month-metric '+color+'"><svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="19"/><circle class="fill" cx="24" cy="24" r="19" pathLength="100" stroke-dasharray="'+pct+' 100" transform="rotate(-90 24 24)"/></svg><div><strong>'+(total?pct+'%':'—')+'</strong><small>'+label+'</small></div></div>';
+ }).join('');
+ const days=range.map(day=>{
+  const metrics=practiceGroups.map(([g,label,color])=>{const [a,b]=M.tally(s,day,g);return {label,color,a,b};});
+  const desc=M.showDate(day)+': '+metrics.map(x=>x.label+' '+x.a+' of '+x.b).join(', ');
+  return '<button class="month-day" type="button" data-act="month-day" data-value="'+day+'" aria-label="'+H(desc)+'" '+(d===day?'aria-current="date"':'')+'><span>'+Number(day.slice(-2))+'</span>'+
+  metrics.map(x=>'<progress class="'+x.color+'" max="100" value="'+M.percent(x.a,x.b)+'" aria-hidden="true"></progress>').join('')+'</button>';
+ }).join('');
+ const blanks=range.length?M.weekday(range[0]):0;
+ return '<section class="card month-card"><div class="card-head"><h2>Month to date</h2><small>'+H(M.showDate(month,{month:'long',year:'numeric'}))+'</small></div><div class="month-metrics">'+rings+'</div>'+
+ (range.length?'<div class="month-grid">'+M.DAYS.map(a=>'<small>'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(blanks)+days+'</div><small>Checked ÷ scheduled through '+H(M.showDate(thru))+'. Tap a date to review it.</small>':'<p>Completion appears here on Dec 8.</p>')+'</section>';
+}
+function stageCard(now){
+ const s=get();
+ return '<section class="card stage-card" id="stages"><p class="eyebrow">YOUR 90-DAY PROGRAM</p><h2>Build on what works</h2>'+
+ '<article class="stage"><h3>1 · Foundation</h3><small>Dec 8 – Jan 6</small><p>Practice your baseline routines. Keep the version you can repeat on a busy day.</p></article>'+
+ M.STAGES.map(({id,title})=>{
+  const begins=M.stageDate(id),opens=M.stageOpens(id),date=M.showDate(begins),saved=s.stagePlans[id],eligible=M.stageCanPlan(id,now);
+  const ideas=id===2?'Try one small addition, such as 10 minutes on a non-urgent priority or a short evening reset.':'Pick one sustainable increase: a few more focus minutes, a firmer polish cutoff, or one goal you can realistically finish.';
+  return '<article class="stage"><h3>'+id+' · '+title+'</h3><small>Starts '+H(date)+'</small><p>'+H(ideas)+' If your baseline still feels full, keep it as is.</p>'+
+  (saved?'<p><strong>'+H(saved.type==='hold'?'Keep my current plan':saved.label)+'</strong> · '+(now<begins?'queued for '+H(date):'plan saved')+'</p>':'')+
+  (eligible&&(!saved||now<begins)?'<form data-form="stage-plan" data-id="'+id+'"><label class="field"><span>Choose what to carry forward</span><select name="type"><option value="habit" '+(saved?.type==='habit'?'selected':'')+'>Add a daily habit</option><option value="goal" '+(saved?.type==='goal'&&saved?.kind!=='Work'?'selected':'')+'>Add a personal goal</option><option value="work-goal" '+(saved?.type==='goal'&&saved?.kind==='Work'?'selected':'')+'>Add a work goal</option><option value="hold" '+(saved?.type==='hold'?'selected':'')+'>Keep my current plan</option></select></label>'+field('Habit or goal (optional if keeping your plan)','label',saved?.label??'','maxlength="180"')+'<button class="primary">'+(saved?'Update stage plan':'Save stage plan')+'</button></form>':!saved&&now<opens?'<small>Planning opens '+H(M.showDate(opens))+', one week before the stage.</small>':'')+'</article>';
+ }).join('')+'</section>';
 }
 function rangeFields(r,p){
  const attrs='type="date" min="'+M.START+'" max="'+M.END+'"';
@@ -100,7 +133,7 @@ function capacityCard(now){
  return '<section class="card program capacity">'+start+'<div class="between"><div><p class="eyebrow">'+H(C.ladders[current.lane].label)+'</p><p class="dose">'+H(dose)+'</p></div>'+(!live&&now>M.END?'':button('Change track','edit','capacity'))+'</div>'+
  '<p>'+H(C.ladders[current.lane].instruction)+'</p>'+
  (live&&session?'<div class="inline wrap">'+rowButton(atTarget?'✓ Full dose logged':'Log full dose','cap-log','target',atTarget)+rowButton(light?'✓ Light dose logged':'Log lighter practice','cap-log','light',light)+(light||atTarget?button('Undo','cap-log',''):'')+'</div>':
- '<p class="program-note">'+(now>M.END?'Training is complete. Your levels are below.':now<M.START?'Training starts Dec 7.':'Today is a recovery day. No weekday dose to make up.')+'</p>')+
+ '<p class="program-note">'+(now>M.END?'Training is complete. Your levels are below.':now<M.START?'Training starts Dec 8.':'Today is a recovery day. No weekday dose to make up.')+'</p>')+
  (live?'<div class="program-action"><strong>'+r.wins+' / '+r.sessions+' full doses in recent sessions</strong><p>'+H(notes[r.code]??'')+'</p>'+
  '<small>Advance after at least seven days, four full sessions out of your last five planned weekdays, and a readiness check. Lighter sessions count as practice, not as full doses.</small></div>'+
  '<details class="program-detail" '+(['review','increase','ease'].includes(r.code)?'open':'')+'><summary>Readiness &amp; next level</summary><p>Can you sustain this without cutting sleep or rest?</p><div class="inline wrap">'+rowButton('I have room','cap-check','room',fresh&&s.capacity.check.load==='room')+rowButton('I’m stretched','cap-check','strained',fresh&&s.capacity.check.load==='strained')+'</div>'+
@@ -111,7 +144,7 @@ function programCard(now){
  const s=get(), d=M.setFrom(now), l=lesson(d), wk=M.weekStart(d), checkin=s.program.reviews[wk]??{}, live=M.inArc(now), light=s.program.light[d]===true, practice=s.program.practice[d]===true;
  const curriculum=weeks.map((w,i)=>'<li'+(i===l.index?' aria-current="step"':'')+'><strong>Week '+(i+1)+' · '+H(w.title)+'</strong><small>'+H(w.practice)+'</small></li>').join('');
  const phase31=l.n===31||l.n===61;
- const moment=l.n===90?'Day 90 is a finish, not another test.':phase31?'Phase change: review first. A new phase doesn’t require a bigger plan.':now<M.START?'Preview the first week. Your program starts Dec 7.':now>M.END?'The 90-day program has ended. You can revisit the practices below.':'';
+ const moment=l.n===90?'Day 90 is a finish, not another test.':phase31?'Phase change: review first. A new phase doesn’t require a bigger plan.':now<M.START?'Preview the first week. Your program starts Dec 8.':now>M.END?'The 90-day program has ended. You can revisit the practices below.':'';
  return '<section class="card program"><p class="eyebrow">THE PROGRAM / WEEK '+(l.index+1)+' OF 13</p><h2>'+H(l.title)+'</h2>'+
  (moment?'<p class="program-note">'+H(moment)+'</p>':'')+
  '<div class="program-action"><strong>Practice '+(light?'the minimum':'this week')+'</strong><p>'+H(light?l.minimum:l.practice)+'</p></div>'+
@@ -124,34 +157,35 @@ function programCard(now){
  '<details class="program-detail"><summary>See the 13-week program</summary><ol class="curriculum">'+curriculum+'</ol></details></section>';
 }
 function todayView(){
- const s=get(), d=chosen(), now=today(), num=M.arcDay(now), editing=getEdit()==='routines'||s.routines.some(r=>r.id===getEdit());
- const [done,total]=M.tally(s,d), pct=M.percent(done,total), elapsed=M.percent(num,90);
+ const s=get(), d=chosen(), now=today(), num=M.arcDay(now);
+ const [done,total]=M.tally(s,d), pct=M.percent(done,total);
  const yesterday=M.add(now,-1), [yd,yt]=M.inArc(yesterday)?M.tally(s,yesterday):[0,0];
  const missed=M.inArc(now)&&M.seasonMode(s,now)==='work'&&M.seasonMode(s,yesterday)==='work'&&yt>0&&yd<yt&&!s.resumes[now];
- const stateNote=now<M.START?'The fixed start is Dec 7. You can set up your routines now.':now>M.END?'The arc is complete. You can still review or update your history.':'';
- return '<section class="hero arc">'+art()+'<div class="hero-copy"><p class="eyebrow">DEC 07, 2026 – MAR 06, 2027</p><h1>Winter Arc<span>.</span></h1><p>'+H(M.climb(num))+' · '+H(M.phase(num))+'</p><div class="hero-meter"><span>'+(!num?'Begins Dec 7':'Day '+num+' / 90')+'</span><span>'+elapsed+'%</span></div>'+bar(elapsed)+'</div></section>'+
- (stateNote?'<p class="card muted">'+H(stateNote)+'</p>':'')+seasonCard(!editing&&writable(d)?d:M.setFrom(now))+capacityCard(now)+(M.seasonMode(s,now)==='work'?programCard(now):'')+
- '<div class="inline wrap">'+button('Progress & rewards','tab','progress','chip')+button('Breaking the Cycle','private','','chip')+'</div>'+
- '<div class="section-head"><div><p class="eyebrow">DAILY PRACTICE</p><h2>'+(editing?'Configure routines':now===d?'Today’s routines':'Review routines')+'</h2></div>'+button(editing?'Done':'Edit routines','edit',editing?'':'routines')+'</div>'+
- (editing?'<p class="muted">Choose the activity, time and days. Changes start today and keep past checkmarks intact. The app never shifts the challenge dates.</p>':sel(d)+
- '<div class="card daily-score"><div class="between"><span>'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+'</span><strong>'+pct+'%</strong></div>'+bar(pct)+'<small>'+done+' of '+total+' commitments'+(writable(d)?'':' · scheduled')+'</small></div>')+
+ const prompt=M.STAGES.slice().reverse().find(({id})=>!s.stagePlans[id]&&M.stageCanPlan(id,now));
+ return '<header class="page-head today-head"><p class="eyebrow">'+(num?'DAY '+num+' OF 90 · '+H(M.phase(num)):'BEGINS DECEMBER 8')+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)?pct+'%':'—')+'</span></div>'+
+ '<p class="muted">'+(now<M.START?'You can edit your routines now. Check-ins open tomorrow.':now>M.END?'The 90 days are complete. Your history is here.':H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+' · '+done+' of '+total+' checked')+'</p>'+
+ (prompt?'<p class="stage-notice"><a href="#stages">Choose your '+H(prompt.title)+' plan →</a></p>':'')+'</header>'+
+ routineCard(d,'morning')+routineCard(d,'habits')+routineCard(d,'evening')+monthCard(d)+
+ '<div class="inline wrap today-tools">'+(now>=M.START?sel(d):'')+button('Breaking the Cycle','private','','chip')+'</div>'+
+ (M.seasonMode(s,d)==='work'?routineCard(d,'work')+routineCard(d,'shutdown'):'')+
  '<div class="card workout between"><div><p class="eyebrow">WORKOUT / '+M.DAYS[M.weekday(d)]+'</p><strong>'+H(s.split[M.weekday(d)])+'</strong></div>'+button('Edit split','workout','','quiet')+'</div>'+
- (editing?routines(d,true):'<fieldset class="bare" '+(!writable(d)?'disabled':'')+'>'+routines(d)+'</fieldset>')+
- (!editing&&writable(d)?'<section class="card"><p class="eyebrow">EVENING REFLECTION</p><h2>Proof of consistency</h2><form data-form="proof" data-id="'+d+'">'+area("What's something you did today that demonstrates you're becoming more consistent?",'text',s.proof[d], 'data-auto="proof" data-day="'+d+'"')+'<button class="quiet">Save reflection</button></form></section>':'')+
- (missed?'<section class="card"><h2>Resume, don’t restart</h2><p>'+H(resume)+'</p>'+button("I'm getting back on track.",'resume','','primary')+'</section>':'')+quote();
+ stageCard(now)+seasonCard(writable(d)?d:M.setFrom(now))+capacityCard(now)+(M.seasonMode(s,now)==='work'?programCard(now):'')+
+ (writable(d)?'<section class="card"><p class="eyebrow">EVENING REFLECTION</p><h2>Proof of consistency</h2><form data-form="proof" data-id="'+d+'">'+area("What's something you did today that demonstrates you're becoming more consistent?",'text',s.proof[d], 'data-auto="proof" data-day="'+d+'"')+'<button class="quiet">Save reflection</button></form></section>':'')+
+ (missed?'<section class="card"><h2>Resume, don’t restart</h2><p>'+H(resume)+'</p>'+button("I'm getting back on track.",'resume','','primary')+'</section>':'');
 }
 function resetView(){
  const s=get(), w=week(), now=today(), can=w<=now, asOf=w===M.weekStart(M.setFrom(now))?M.setFrom(now):M.setFrom(M.add(w,6)), configuration=getEdit()==='reset';
+ const current=w===M.weekStart(M.setFrom(now));
  const rows=s.reset.filter(x=>M.active(x,asOf)), count=rows.filter(x=>s.resetChecks[w]?.[x.id]).length;
  return title('WEEKLY RESET','Make room.','Batch the work of getting ready. Leave room for rest and fun.')+
  '<div class="between week-controls">'+button('← Earlier','week-shift','-1')+'<strong>'+H(M.showDate(w))+' – '+H(M.showDate(M.add(w,6)))+'</strong>'+button('Later →','week-shift','1')+'</div>'+
  '<section class="card list"><div class="card-head"><h3>Weekly checklist</h3><div class="inline"><span class="counter">'+count+' / '+rows.length+'</span>'+button(configuration?'Done':'Edit','edit',configuration?'':'reset')+'</div></div>'+
- (configuration?s.reset.filter(x=>M.active(x,M.setFrom(now))).map(x=>'<form class="inline edit-row" data-form="reset-row" data-id="'+x.id+'"><input name="label" aria-label="Reset task" value="'+H(x.label)+'" required maxlength="180"><button class="quiet">Save</button>'+button('Remove','reset-remove',x.id)+'</form>').join('')+'<form class="inline edit-row" data-form="reset-row"><input name="label" aria-label="New reset task" placeholder="New task" required maxlength="180"><button class="quiet">Add</button></form>':
- '<fieldset class="bare" '+(can?'':'disabled')+'>'+rows.map(x=>check(x.label,'reset',x.id,!!s.resetChecks[w]?.[x.id])).join('')+'</fieldset>')+'</section>';
+ (configuration?s.reset.filter(x=>M.active(x,M.setFrom(now))).map(x=>sortable('reset',x.id,'<form class="inline edit-row" data-form="reset-row" data-id="'+x.id+'"><input name="label" aria-label="Reset task" value="'+H(x.label)+'" required maxlength="180"><button class="quiet">Save</button>'+button('Remove','reset-remove',x.id)+'</form>')).join('')+'<form class="inline edit-row" data-form="reset-row"><input name="label" aria-label="New reset task" placeholder="New task" required maxlength="180"><button class="quiet">Add</button></form>':
+ '<fieldset class="bare" '+(can?'':'disabled')+'>'+rows.map(x=>{const v=check(x.label,'reset',x.id,!!s.resetChecks[w]?.[x.id]);return current?sortable('reset',x.id,v):v;}).join('')+'</fieldset>')+'</section>';
 }
 function goalsView(){
  const s=get();return title('INTENTIONAL WORK','Goals','Add what matters now. You don’t need to commit to everything on Day 1.')+
- ['Work','Personal'].map(k=>'<section class="card list"><h2>'+k+'</h2>'+s.goals.filter(g=>g.kind===k).map(g=>'<div class="goal-row">'+(getEdit()===g.id?'<form class="inline edit-row" data-form="goal" data-id="'+g.id+'"><input name="kind" type="hidden" value="'+k+'"><input name="label" aria-label="Goal label" required maxlength="180" value="'+H(g.label)+'"><button class="quiet">Save</button>'+button('Remove','goal-remove',g.id)+'</form>':'<div class="between">'+check(g.label,'goal',g.id,g.done)+button('Edit','edit',g.id)+'</div>')+'</div>').join('')+
+ ['Work','Personal'].map(k=>'<section class="card list"><h2>'+k+'</h2>'+s.goals.filter(g=>g.kind===k&&(!g.from||g.from<=today())).map(g=>sortable('goal:'+k,g.id,(getEdit()===g.id?'<form class="inline edit-row" data-form="goal" data-id="'+g.id+'"><input name="kind" type="hidden" value="'+k+'"><input name="label" aria-label="Goal label" required maxlength="180" value="'+H(g.label)+'"><button class="quiet">Save</button>'+button('Remove','goal-remove',g.id)+'</form>':'<div class="between">'+check(g.label,'goal',g.id,g.done)+button('Edit','edit',g.id)+'</div>'))).join('')+
  '<form class="inline edit-row" data-form="goal"><input type="hidden" name="kind" value="'+k+'"><input name="label" aria-label="New '+k.toLowerCase()+' goal" placeholder="Add a goal" maxlength="180" required><button class="quiet">Add</button></form></section>').join('')+
  '<section class="card"><h2>Daily habits</h2><p>Add a commitment as the challenge progresses. Choose the days it applies.</p>'+routineForm(null,'habits')+'</section>';
 }
@@ -179,8 +213,7 @@ function progressView(){
 function whyView(){
  const s=get();
  return title('THE REASON','My Why','Return to this when you need to remember what you’re doing this for.')+
- '<section class="card"><h2>Personal manifesto</h2><form data-form="why">'+Object.entries(why).map(([k,label])=>area(label,k,s.why[k],'data-auto="why"')).join('')+'<button class="quiet">Save manifesto</button></form></section>'+quote()+
- '<section class="card"><h2>Favorite quotes</h2>'+(s.favorites.length?s.favorites.map(i=>'<div class="between favorite"><p>“'+H(quotes[i])+'”</p>'+button('Remove','favorite',i)+'</div>').join(''):'<p>No favorites yet.</p>')+'</section>';
+ '<section class="card"><h2>Personal manifesto</h2><form data-form="why">'+Object.entries(why).map(([k,label])=>area(label,k,s.why[k],'data-auto="why"')).join('')+'<button class="quiet">Save manifesto</button></form></section>';
 }
 function privateView(){
  const s=get(), d=chosen(), now=latest(), p=M.privateStats(s,today()), able=writable(d);
@@ -197,7 +230,7 @@ function privateView(){
  }).join('');
  return title('PRIVATE / ON THIS DEVICE','Breaking the Cycle',"Progress isn't erased by a setback. Resume, don't restart.")+
  '<section class="card"><form data-form="private-name">'+field('Name your habit','name',s.private.name,'maxlength="180" autocomplete="off" autocorrect="off" spellcheck="false"')+'<button class="quiet">Save private habit name</button></form><small>Nothing is sent anywhere. Anyone with access to this browser can open this view; it is not password-protected.</small></section>'+
- '<section class="card" id="private-log"><h2>Check in</h2>'+sel(d,'private-date')+'<div class="inline wrap">'+(able?rowButton('I abstained','record','abstained',s.private.logs[d]==='abstained')+rowButton('I had a lapse','record','lapse',s.private.logs[d]==='lapse')+button('Clear entry','record',''): '<p>Logging opens Dec 7.</p>')+'</div><small>'+(able&&!s.private.logs[d]?'Not logged yet. An unlogged day isn’t counted as a lapse.':'')+'</small></section>'+
+ '<section class="card" id="private-log"><h2>Check in</h2>'+sel(d,'private-date')+'<div class="inline wrap">'+(able?rowButton('I abstained','record','abstained',s.private.logs[d]==='abstained')+rowButton('I had a lapse','record','lapse',s.private.logs[d]==='lapse')+button('Clear entry','record',''): '<p>Logging opens Dec 8.</p>')+'</div><small>'+(able&&!s.private.logs[d]?'Not logged yet. An unlogged day isn’t counted as a lapse.':'')+'</small></section>'+
  '<section class="card"><h2>Your progress</h2><ul class="stat-list"><li><span>Successful abstinence days</span><strong>'+p.wins+' / 90</strong></li><li><span>Days since last logged lapse</span><strong>'+(p.since??'None logged')+'</strong></li><li><span>Days logged</span><strong>'+p.logged+'</strong></li></ul>'+bar(M.percent(p.wins,90))+'</section><p class="muted">Calendar: <span class="legend success">Abstained</span> <span class="legend lapse">Lapse</span> · Blank = not logged</p>'+calendar;
 }
 function workoutView(){return title('MOVEMENT','Workout split','Edit any day of the week.')+'<section class="card"><form data-form="split">'+get().split.map((x,i)=>field(M.DAYS[i],'day'+i,x,'maxlength="80" required')).join('')+'<button class="primary">Save workout split</button></form></section>'+button('Back to Today','tab','today');}
@@ -208,14 +241,14 @@ function configRow(list,row,changes){
  if(row.from>=now){Object.assign(row,changes);return;}
  // A revised activity retains its former plan and its checkmarks in earlier days.
  const old=row.id; row.until=now;
- list.push({id:M.id(),...changes,from:now,previous:old});
+ list.splice(list.indexOf(row)+1,0,{id:M.id(),...changes,from:now});
 }
 function removeRow(list,id){const i=list.findIndex(r=>r.id===id);if(i<0)return;const d=M.setFrom(today());if(list[i].from>=d)list.splice(i,1);else list[i].until=d;}
 function editPlan(kind,list,row,vals,s){
  if(!row) return configRow(list,row,vals);
  const oldId=row.id;configRow(list,row,vals);
  if(row.until===M.setFrom(today())){
-  const newId=list.at(-1).id;
+  const newId=list[list.indexOf(row)+1].id;
   const map=kind==='daily'?s.checks[M.setFrom(today())]:s.resetChecks[M.weekStart(M.setFrom(today()))];
   if(map?.[oldId])map[newId]=true;
  }
@@ -252,15 +285,15 @@ function click(act,value,b){
     if(change(z=>{if(value)z.capacity.logs[day]={lane:current.lane,level:current.level,status:value};else delete z.capacity.logs[day];}))flash(value==='target'?'Full dose logged.':value==='light'?'Light practice logged. It still counts as showing up.':'Practice entry cleared.');
   }
  }
- if(act==='favorite')change(z=>{const i=Number(value);z.favorites=z.favorites.includes(i)?z.favorites.filter(j=>j!==i):[...z.favorites,i];});
+ if(act==='month-day'&&writable(value)){setDate(value);setEdit('');render();window.scrollTo(0,0);}
  if(act==='private'||act==='workout')go(act);
  if(act==='pick-private'&&writable(value)){setDate(value);render();document.querySelector('#private-log')?.scrollIntoView({block:'nearest'});}
  if(act==='record'&&writable(d)){if(change(z=>{z.private.logs??={};if(value)z.private.logs[d]=value;else delete z.private.logs[d];}))flash(value==='lapse'?'Logged. You can resume today.':value==='abstained'?'Logged. That day counts.':'Entry cleared.');}
  if(act==='week-shift'){
    const newWeek=M.add(week(),Number(value)*7);
-   if(newWeek>=M.START&&newWeek<=M.END){setWeek(newWeek);render();}
+   if(newWeek>=M.weekStart(M.START)&&newWeek<=M.weekStart(M.END)){setWeek(newWeek);render();}
  }
- if(act==='routine-remove'&&change(z=>removeRow(z.routines,value))){setEdit('routines');render();flash('Activity removed from the current plan.');}
+ if(act==='routine-remove'&&change(z=>removeRow(z.routines,value))){setEdit('routine:'+s.routines.find(x=>x.id===value)?.group);render();flash('Activity removed from the current plan.');}
  if(act==='reset-remove')change(z=>{const i=z.reset.findIndex(r=>r.id===value), w=M.weekStart(M.setFrom(today()));if(i<0)return;if(z.reset[i].from>=w)z.reset.splice(i,1);else z.reset[i].until=w;});
  if(act==='goal-remove')change(z=>z.goals=z.goals.filter(x=>x.id!==value));
  if(act==='resume'&&M.inArc(today())&&change(z=>z.resumes[today()]=true))flash('Welcome back. Just the next step.');
@@ -274,20 +307,35 @@ function submit(f,data){
    const group=getVal('group'), days=data.getAll('day').reduce((m,x)=>m|(1<<Number(x)),0);
    if(!days||!label){flash('Choose at least one day and name the activity.');return;}
    done=change(z=>editPlan('daily',z.routines,z.routines.find(x=>x.id===id),{label,group,days,time:getVal('time'),timer:data.has('timer')?10:0,workOnly:data.has('workOnly')},z));
-   if(done&&id){setEdit('routines');render();}
+   if(done&&id){setEdit('routine:'+group);render();}
  }
  if(k==='reset-row'&&label){
    const w=M.weekStart(M.setFrom(today()));
    done=change(z=>{const row=z.reset.find(x=>x.id===id);if(row){
      // Preserve completed prior weeks; the current week’s edition can be corrected.
      if(row.from>=w)row.label=label;
-     else{row.until=w;const newId=M.id();z.reset.push({id:newId,label,from:w});if(z.resetChecks[w]?.[id])z.resetChecks[w][newId]=true;}
+     else{row.until=w;const newId=M.id();z.reset.splice(z.reset.indexOf(row)+1,0,{id:newId,label,from:w});if(z.resetChecks[w]?.[id])z.resetChecks[w][newId]=true;}
    }else z.reset.push({id:M.id(),label,from:w});});
  }
  if(k==='goal'&&label){
    done=change(z=>{const row=z.goals.find(x=>x.id===id);if(row)row.label=label;else z.goals.push({id:M.id(),label,kind:getVal('kind'),done:false,added:today()});});if(done){setEdit('');render();}
  }
 
+ if(k==='stage-plan'){
+  const stage=Number(id), now=today(), choice=getVal('type'), type=choice==='work-goal'?'goal':choice, kind=choice==='work-goal'?'Work':'Personal';
+  if(![2,3].includes(stage)||!['hold','goal','habit'].includes(type)||!M.stageCanPlan(stage,now))return;
+  if(type!=='hold'&&!label){flash('Name one addition, or choose to keep your current plan.');return;}
+  const start=M.stageDate(stage), old=s.stagePlans[stage];
+  if(old&&now>=start)return;
+  done=change(z=>{
+   if(old?.rowId){z.routines=z.routines.filter(x=>x.id!==old.rowId);z.goals=z.goals.filter(x=>x.id!==old.rowId);}
+   const rowId=type==='hold'?null:M.id(), from=now<=start?start:now;
+   if(type==='habit')z.routines.push({id:rowId,label,group:'habits',time:'',days:127,timer:0,from});
+   if(type==='goal')z.goals.push({id:rowId,label,kind,done:false,added:now,from});
+   z.stagePlans[stage]={type,kind,label:type==='hold'?'':label,rowId};
+  });
+  if(done)document.querySelector('#stages')?.scrollIntoView({block:'nearest'});
+ }
  if(k==='season'){
    const range=n=>{const a=getVal(n+'From'),b=getVal(n+'Through');if(!a&&!b)return null;if(!M.isDate(a)||!M.isDate(b)||!M.inArc(a)||!M.inArc(b)||a>b)throw Error('Set a valid start and end within the 90-day arc.');return {from:a,through:b};};
    try{
