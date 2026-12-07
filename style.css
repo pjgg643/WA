@@ -31,3 +31,12 @@ body{background:radial-gradient(ellipse at 58% -38%,#27293e 0,transparent 51rem)
 progress::-webkit-progress-value{background:linear-gradient(90deg,#b68c51,#ffdda0)}
 progress::-moz-progress-bar{background:#f0c77f}
 .program-action{border-left-color:#bc945a}
+
+/* Snow stays behind the hero copy. The list and controls never animate. */
+.flurry{pointer-events:none}
+.flurry.far{animation:far-flurry 10s ease-in-out 2 alternate}
+.flurry.near{animation:near-flurry 8s ease-in-out 2 alternate}
+@keyframes far-flurry{from{transform:translate(0,-3px)}to{transform:translate(5px,8px)}}
+@keyframes near-flurry{from{transform:translate(-2px,-5px)}to{transform:translate(7px,11px)}}
+.hero{border-top-color:#6c728999;box-shadow:inset 0 1px 0 #f0f3ff36,0 18px 45px #0008}
+@media(prefers-reduced-motion:reduce){.flurry{animation:none!important}}
