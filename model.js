@@ -33,12 +33,7 @@ export const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 export function defaults(){
   const records=(data,group)=>data.map(([label,time='',days=127,timer=0],i)=>({id:group+'-'+i,label,group,time,days,timer,from:START}));
   return {version:1,mountain:[],prep:[],prepDone:null,photo:null,stagePlans:{},
-  routines:[
-    ...records([['Breakfast, stretch and meditate','05:30'],['Personal time','05:45'],['Email or appointment preparation','06:00',31],['Workout','06:30'],['Shower, breakfast and get ready','07:15'],['Open windows for plants'],['Leave for the office (8:00–8:15 a.m.)','08:00',31]],'morning'),
-    ...records([['Deep work and appointment preparation','09:00',31],['Appointments and professional work','10:30',31],['Weekly routine, priority work or studying','10:30',17],['Post-appointment work','17:00',31],['Professional development','',31]],'work'),
-    ...records([['Close or capture open commitments','',31],['Review tomorrow’s calendar','',31],['Pick tomorrow’s first priority','',31],['Set work aside','',31]],'shutdown'),
-    ...records([['FBYT & Pin during Freedom breaks only']],'habits'),
-    ...records([['Unwind and move'],['Dinner','19:30'],['Clean for 10 minutes','19:50',127,10],['Prepare tomorrow’s food, clothes and workout','20:00'],['Tea, shower and wind down','20:15'],['Vitamins'],['In bed','21:00'],['Reading','21:10'],['Lights out','21:30']],'evening')],
+  routines:records([['FBYT & Pin during Freedom breaks only']],'habits'),
   reset:['Laundry and prepare clothes','Grocery delivery and food prep','Clean','Self-care','Prepare outfits (Saturday)','Plan work priorities','Review calendar and appointments','Plan workouts','Fun, especially outdoors','Thrifting or shopping','Sunday morning plans','Library'].map((label,i)=>({id:'reset-'+i,label,from:START})),
   split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},season:{holiday:{...holidayDefault},conference:null,touch:{},takeaway:{},personal:{steps:[],logs:{},check:null}},rewards:{},claimed:{},resumes:{},timer:null,private:{name:'',logs:{}}};
 }
