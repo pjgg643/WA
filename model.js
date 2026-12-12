@@ -7,6 +7,11 @@ export const DAY=86400000;
 export const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 export const CATEGORIES={morning:'Morning routine',work:'Workday',shutdown:'Work shutdown',evening:'Evening routine',habits:'Daily habits'};
 export const STAGES=[{id:2,day:31,title:'Momentum'},{id:3,day:61,title:'Consolidation'}];
+// Phase windows are fixed. A phase starts on its start date; the latest start on or before a day decides its phase.
+export const PHASES=[{start:'2026-12-08',through:'2026-12-18'},{start:'2026-12-19',through:'2027-01-03'},{start:'2027-01-02',through:'2027-02-28'},{start:'2027-03-01',through:'2027-06-30'},{start:'2027-07-01',through:null}];
+export const phaseOf=d=>{let p=0;PHASES.forEach((x,i)=>{if(d>=x.start)p=i});return p;};
+// The date a checklist edit takes effect: today for the current phase, the start date for a later one, clamped to the phase window.
+export const phaseRef=(p,today)=>{const x=PHASES[p];let d=today>x.start?today:x.start;if(x.through&&d>x.through)d=x.through;return d;};
 export const stageDate=stage=>add(START,stage===2?30:60);
 export const stageOpens=stage=>add(stageDate(stage),-7);
 export const stageCanPlan=(stage,d)=>d>=stageOpens(stage)&&d<=(stage===2?add(stageDate(3),-1):END);
@@ -31,11 +36,11 @@ export const percent=(a,b)=>b?Math.round(a/b*100):0;
 export const setFrom=d=>d<START?START:d>END?END:d;
 export const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function defaults(){
-  const records=(data,group)=>data.map(([label,time='',days=127,timer=0],i)=>({id:group+'-'+i,label,group,time,days,timer,from:START}));
+  const records=(data,group)=>data.map(([label,time='',days=127,timer=0],i)=>({id:group+'-'+i,label,group,time,days,timer,phase:0,from:START}));
   return {version:1,mountain:[],prep:[],prepDone:null,photo:null,stagePlans:{},
   routines:records([['FBYT & Pin during Freedom breaks only']],'habits'),
   reset:['Laundry and prepare clothes','Grocery delivery and food prep','Clean','Self-care','Prepare outfits (Saturday)','Plan work priorities','Review calendar and appointments','Plan workouts','Fun, especially outdoors','Thrifting or shopping','Sunday morning plans','Library'].map((label,i)=>({id:'reset-'+i,label,from:START})),
-  split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},season:{holiday:{...holidayDefault},conference:null,touch:{},takeaway:{},personal:{steps:[],logs:{},check:null}},rewards:{},claimed:{},resumes:{},timer:null,private:{name:'',logs:{}}};
+  split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},season:{holiday:{...holidayDefault},conference:null,touch:{},takeaway:{},personal:{steps:[],logs:{},check:null}},rewards:{},claimed:{},resumes:{},timer:null,phaseNames:['','','','',''],quotes:[]};
 }
 export function active(row,d){return row.from<=d&&(!row.until||d<row.until)}
 export function seasonMode(s,d){const within=r=>r&&d>=r.from&&d<=r.through;return within(s.season?.holiday)?'holiday':within(s.season?.conference)?'conference':'work';}
@@ -49,12 +54,6 @@ export function weekTally(s,w,through,includeToday=true){
   let done=0,total=0;
   for(let i=0;i<7;i++){const d=add(w,i);if(!inArc(d)||d>through||(!includeToday&&d===through))continue;const [a,b]=tally(s,d);done+=a;total+=b;}
   return {done,total,pct:percent(done,total)};
-}
-export function privateStats(s,d){
-  const logs=Object.entries(s.private.logs).filter(([k])=>inArc(k)&&k<=d).sort(([a],[b])=>a.localeCompare(b));
-  const wins=logs.filter(([,v])=>v==='abstained').length;
-  const last=logs.filter(([,v])=>v==='lapse').at(-1)?.[0];
-  return {wins,last,since:last?difference(d,last):null,logged:logs.length};
 }
 const isObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const cleanText=(v,max=2000)=>typeof v==='string'?v.slice(0,max):'';
@@ -76,7 +75,7 @@ export function normalize(o){
     const x=o.stagePlans?.[id];
     return x&&['hold','habit','goal'].includes(x.type)?[[id,{type:x.type,kind:x.kind==='Work'?'Work':'Personal',label:cleanText(x.label,180),rowId:safeId(x.rowId)?x.rowId:null}]]:[];
   }));
-  base.routines=rows(o.routines,x=>({id:x.id,label:x.label,group:Object.hasOwn(CATEGORIES,x.group)?x.group:'habits',time:/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x.time)?x.time:'',days:Number.isInteger(x.days)&&x.days>=1&&x.days<=127?x.days:127,timer:x.timer===10?10:0,...(typeof x.workOnly==='boolean'?{workOnly:x.workOnly}:{}),...dates(x)}));
+  base.routines=rows(o.routines,x=>({id:x.id,label:x.label,group:Object.hasOwn(CATEGORIES,x.group)?x.group:'habits',time:/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x.time)?x.time:'',days:Number.isInteger(x.days)&&x.days>=1&&x.days<=127?x.days:127,timer:x.timer===10?10:0,phase:Number.isInteger(x.phase)&&x.phase>=0&&x.phase<PHASES.length?x.phase:0,...(typeof x.workOnly==='boolean'?{workOnly:x.workOnly}:{}),...dates(x)}));
   base.reset=rows(o.reset,x=>({id:x.id,label:x.label,...dates(x)}));
   base.split=base.split.map((v,i)=>cleanText(o.split?.[i],80)||v);
   base.checks=dated(o.checks,boolMap);
@@ -120,14 +119,14 @@ export function normalize(o){
   base.claimed=boolMap(o.claimed);
   base.resumes=dated(o.resumes,x=>x===true);
   base.timer=Number.isFinite(o.timer)?o.timer:null;
-  base.private={name:cleanText(o.private?.name,180),logs:Object.fromEntries(Object.entries(dated(o.private?.logs,x=>x)).filter(([,v])=>v==='abstained'||v==='lapse'))};
+  base.phaseNames=PHASES.map((_,i)=>cleanText(Array.isArray(o.phaseNames)?o.phaseNames[i]:'',60).trim());
+  base.quotes=(Array.isArray(o.quotes)?o.quotes:[]).filter(x=>typeof x==='string'&&x.trim()).slice(0,2).map(x=>cleanText(x,300).trim());
   return base;
 }
-export function backup(s,includePrivate=false,includePhoto=false){const data=JSON.parse(JSON.stringify(s)); if(!includePrivate)delete data.private; if(!includePhoto)delete data.photo; return {format:'winter-arc-backup',version:1,data};}
+export function backup(s,includePhoto=false){const data=JSON.parse(JSON.stringify(s)); if(!includePhoto)delete data.photo; return {format:'winter-arc-backup',version:1,data};}
 export function recover(raw,previous){
   if(raw?.format!=='winter-arc-backup'||raw.version!==1)throw Error('Choose a Winter Arc JSON backup.');
   const next=normalize(raw.data);
-  if(!Object.hasOwn(raw.data,'private'))next.private=previous.private;
   if(!Object.hasOwn(raw.data,'photo'))next.photo=previous.photo;
   return next;
 }

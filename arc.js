@@ -14,32 +14,50 @@ const field=(label,name,value='',opts='')=>'<label class="field"><span>'+H(label
 const bar=p=>'<progress max="100" value="'+p+'" aria-label="Completion '+p+' percent">'+p+'%</progress>';
 const sel=(d,act='date',label='Review day')=>'<label class="date-field"><span>'+H(label)+'</span><input type="date" data-field="'+act+'" min="'+M.START+'" max="'+M.setFrom(latest())+'" value="'+d+'"></label>';
 const manageHabits='habits:manage';
-const activeHabits=(s,d)=>s.routines.filter(r=>r.group==='habits'&&M.active(r,d)&&(r.days&(1<<M.weekday(d))));
-function habitForm(row){
- return '<form class="configure habit-form" data-form="habit" data-id="'+H(row?.id??'')+'">'+field('Habit name','label',row?.label??'','maxlength="180" required')+
+// Phase helpers. Each habit row carries a phase index; a row shows on days inside its phase.
+let phaseSel=null;
+const cur=()=>M.phaseOf(today());
+const editableP=p=>p>=cur();
+const pname=(s,p)=>(s.phaseNames[p]||'').trim()||'Phase '+(p+1);
+const pdates=p=>M.showDate(M.PHASES[p].start)+' – '+(M.PHASES[p].through?M.showDate(M.PHASES[p].through):'beyond');
+const refDay=p=>M.phaseRef(p,today());
+const hasHabit=(r,p)=>r.group==='habits'&&(r.phase??0)===p;
+const activeHabits=(s,d)=>s.routines.filter(r=>hasHabit(r,M.phaseOf(d))&&M.active(r,d)&&(r.days&(1<<M.weekday(d))));
+const phaseRows=(s,p)=>s.routines.filter(r=>hasHabit(r,p)&&M.active(r,refDay(p)));
+function habitForm(row,p){
+ return '<form class="configure habit-form" data-form="habit" data-id="'+H(row?.id??'')+'"><input type="hidden" name="phase" value="'+p+'">'+field('Habit name','label',row?.label??'','maxlength="180" required')+
  '<div class="inline wrap actions"><button class="primary">'+(row?'Save habit':'Add habit')+'</button>'+
  (row?button('Cancel','edit',manageHabits)+button('Remove habit','remove-habit',row.id):'')+'</div></form>';
 }
 function habitCard(d){
- const s=get(), e=getEdit(), date=M.setFrom(today());
- const editable=d===date&&today()<=M.END;
- const available=s.routines.filter(r=>r.group==='habits'&&M.active(r,date));
- const configuring=editable&&(e===manageHabits||available.some(r=>r.id===e));
- const rows=configuring?available:activeHabits(s,d);
+ const s=get(), e=getEdit(), now=cur();
+ const p=Math.max(now,Math.min(phaseSel??now,M.PHASES.length-1));
+ const configuring=e===manageHabits||phaseRows(s,p).some(r=>r.id===e);
+ const rows=configuring?phaseRows(s,p):activeHabits(s,d);
  const [n,total]=tally(s,d);
  const body=rows.map(r=>{
    if(configuring){
      const days=r.days!==127?'<small>'+M.DAYS.filter((_,i)=>r.days&(1<<i)).join(', ')+'</small>':'';
-     const content=e===r.id?habitForm(r):'<div class="between"><div>'+H(r.label)+days+'</div>'+button('Rename','edit',r.id)+'</div>';
+     const content=e===r.id?habitForm(r,p):'<div class="between"><div>'+H(r.label)+days+'</div>'+button('Rename','edit',r.id)+'</div>';
      return sortable('habits',r.id,content);
    }
    return '<div class="task-line">'+check(r.label,'daily',r.id,!!s.checks[d]?.[r.id])+'</div>';
  }).join('');
+ const phaseChoices=M.PHASES.map((_,i)=>i).filter(i=>editableP(i));
+ const phaseBar='<div class="phase-bar"><label class="field"><span>Editing checklist for</span><select data-field="edit-phase">'+
+  phaseChoices.map(i=>'<option value="'+i+'"'+(i===p?' selected':'')+'>'+H(pname(s,i))+' · '+H(pdates(i))+(i===now?' (current)':'')+'</option>').join('')+
+  '</select></label>'+(p>now?'<small>Changes take effect automatically on '+H(M.showDate(M.PHASES[p].start))+'.</small>':'')+
+  '<form class="inline wrap copy-row" data-form="phase-copy"><input type="hidden" name="to" value="'+p+'"><label class="field"><span>Copy a checklist into this phase from</span><select name="from">'+
+  M.PHASES.map((_,i)=>i).filter(i=>i!==p).map(i=>'<option value="'+i+'">'+H(pname(s,i))+'</option>').join('')+
+  '</select></label><button class="quiet" type="submit">Copy and replace</button></form></div>';
+ const hasPhase=s.routines.some(r=>hasHabit(r,M.phaseOf(d)));
  return '<section class="card list habit-card" data-group="habits"><div class="card-head"><h2>Daily habits</h2><div class="inline"><span class="counter">'+n+' / '+total+'</span>'+
- (editable?button(configuring?'Done':'Edit list','edit',configuring?'':manageHabits):'')+'</div></div>'+
- (configuring?'<p class="reorder-note">Drag ⠿ to reorder, or focus it and use the arrow keys.</p>'+body+(e===manageHabits?habitForm():''):
- !rows.length?'<p>'+(editable?'Choose the few habits you want to focus on.':'No habits scheduled for this day.')+'</p>'+
- (editable?button('Add a habit','edit',manageHabits,'primary'):''):'<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
+ button(configuring?'Done':'Edit list','edit',configuring?'':manageHabits)+'</div></div>'+
+ (configuring?phaseBar+'<p class="reorder-note">Drag ⠿ to reorder, or focus it and use the arrow keys.</p>'+
+   (body||'<p class="muted">No habits in this phase yet. Add one below, or copy a checklist from another phase.</p>')+
+   (e===manageHabits?habitForm(null,p):button('Add a habit','edit',manageHabits,'primary')):
+ !rows.length?'<p>'+(hasPhase?'No habits scheduled for this day.':'This phase has no checklist yet. Tap Edit list to add one or copy one from another phase.')+'</p>':
+ '<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
 }
 function tally(s,d){
  const rows=activeHabits(s,d);
@@ -80,7 +98,7 @@ function todayView(){
  const s=get(), d=chosen(), now=today(), num=M.arcDay(now);
  const [done,total]=tally(s,d), pct=M.percent(done,total);
  const prompt=M.STAGES.slice().reverse().find(({id})=>!s.stagePlans[id]&&M.stageCanPlan(id,now));
- return '<header class="page-head today-head"><p class="eyebrow">'+(num?'DAY '+num+' OF 90 · '+H(M.phase(num)):'BEGINS DECEMBER 8')+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?pct+'%':'—')+'</span></div>'+
+ return '<header class="page-head today-head"><p class="eyebrow">'+(num?'DAY '+num+' OF 90 · '+H(pname(s,M.phaseOf(now))):'BEGINS DECEMBER 8')+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?pct+'%':'—')+'</span></div>'+
  '<p class="muted">'+(now<M.START?'You can edit your habits now. Check-ins open December 8.':now>M.END?'The 90 days are complete. Your history is here.':H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+' · '+done+' of '+total+' checked')+'</p>'+
  (prompt?'<p class="stage-notice"><a href="#stages">Choose your '+H(prompt.title)+' plan →</a></p>':'')+'</header>'+
  habitCard(d)+monthCard(d)+
@@ -99,82 +117,72 @@ function progressView(){
  '<section class="card"><h2>Milestones</h2><ul class="stat-list">'+Object.entries(milestones).map(([i,label])=>'<li><span>Day '+i+' · '+H(label)+'</span><strong>'+(n>=Number(i)?'Reached':H(M.showDate(M.add(M.START,Number(i)-1))) )+'</strong></li>').join('')+'</ul></section>'+
  '<section class="card"><h2>By week</h2>'+(weeks||'<p>Tracking starts Dec 8.</p>')+'</section>';
 }
-let privateDate='';
-const privateDay=()=>writable(privateDate)?privateDate:M.setFrom(latest());
-function privateView(){
- const s=get(), d=privateDay(), now=latest(), p=M.privateStats(s,today()), able=writable(d);
- const calendar=Array.from({length:4},(_,i)=>new Date(Date.UTC(2026,11+i,1))).map(month=>{
-  const first=month.toISOString().slice(0,10), next=new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()+1,1)).toISOString().slice(0,10);
-  const rows=Array.from({length:M.difference(next,first)},(_,i)=>M.add(first,i));
-  return '<section class="card calendar"><h3>'+H(M.showDate(first,{month:'long',year:'numeric'}))+'</h3><div class="calendar-grid">'+M.DAYS.map(a=>'<small aria-hidden="true">'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(M.weekday(first))+rows.map(day=>{
-   if(!M.inArc(day))return '<span></span>';
-   const v=day<=now?s.private.logs[day]:'';
-   const cls=v==='abstained'?'success':v==='lapse'?'lapse':'';
-   const caption=M.showDate(day)+(v==='abstained'?', abstained':v==='lapse'?', lapse':day>now?', future':', not logged');
-   return '<button class="cal-day '+cls+'" type="button" data-act="pick-private" data-value="'+day+'" aria-label="'+H(caption)+'" '+(day>now?'disabled':'')+(day===d?' aria-current="date"':'')+'>'+Number(day.slice(-2))+'</button>';
-  }).join('')+'</div></section>';
- }).join('');
- const status=s.private.logs[d];
- const mark=(text,v)=>'<button class="chip" type="button" data-act="private-record" data-value="'+v+'" aria-pressed="'+(status===v)+'">'+text+'</button>';
- return title('PRIVATE / ON THIS DEVICE','Breaking the Cycle',"Progress isn't erased by a setback. Resume, don't restart.")+
- '<section class="card"><form data-form="private-name">'+field('Name your habit','name',s.private.name,'maxlength="180" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"')+
- '<button class="quiet">Save private habit name</button></form><small>Stored only in this browser on this device. Your private tracker is excluded from backups unless you choose to include it. It isn’t password-protected.</small></section>'+
- '<section class="card" id="private-log"><h2>Check in</h2>'+(able?sel(d,'private-date','Log date')+'<div class="inline wrap private-actions">'+
- mark('I abstained','abstained')+mark('I had a lapse','lapse')+(status?button('Clear entry','private-record',''):'')+'</div>':
- '<p>Logging opens December 8.</p>')+(able&&!status?'<small>Not logged yet. An unlogged day isn’t counted as a lapse.</small>':'')+'</section>'+
- '<section class="card"><h2>Your progress</h2><ul class="stat-list"><li><span>Successful abstinence days</span><strong>'+p.wins+' / 90</strong></li>'+
- '<li><span>Days since last logged lapse</span><strong>'+(p.since??'None logged')+'</strong></li><li><span>Days logged</span><strong>'+p.logged+'</strong></li></ul>'+
- bar(M.percent(p.wins,90))+'</section><p class="muted">Calendar: <span class="legend success">Abstained</span> <span class="legend lapse">Lapse</span> · Blank = not logged</p>'+
- '<div class="private-calendar">'+calendar+'</div>';
+function settingsPanels(){
+ const s=get();
+ return '<section class="card"><h2>Phases</h2><p>Name each phase. The dates are fixed.</p><form data-form="phase-names">'+
+  M.PHASES.map((_,i)=>'<label class="field"><span>'+H(pdates(i))+'</span><input name="p'+i+'" maxlength="60" value="'+H(s.phaseNames[i])+'" placeholder="Phase '+(i+1)+'"></label>').join('')+
+  '<button class="primary">Save phase names</button></form></section>'+
+  '<section class="card"><h2>Quotes</h2><p>Up to two quotes appear at the top of the app. Leave one blank to hide it.</p><form data-form="quotes">'+
+  [0,1].map(i=>'<label class="field"><span>Quote '+(i+1)+'</span><textarea name="q'+i+'" maxlength="300">'+H(s.quotes[i]??'')+'</textarea></label>').join('')+
+  '<button class="primary">Save quotes</button></form></section>';
 }
-function paint(view){return ({today:todayView,progress:progressView,private:privateView}[view]??todayView)();}
-function configRow(list,row,changes){
- const now=M.setFrom(today());
+// Row helpers. `now` is the date the change takes effect: today for the current phase, the phase start for later phases.
+function configRow(list,row,changes,now){
  if(!row){list.push({id:M.id(),...changes,from:now});return;}
  if(row.from>=now){Object.assign(row,changes);return;}
  // Renaming keeps the previous label and checkmarks for earlier days.
  row.until=now;
  list.splice(list.indexOf(row)+1,0,{id:M.id(),...changes,from:now});
 }
-function removeRow(list,id){const i=list.findIndex(r=>r.id===id);if(i<0)return;const d=M.setFrom(today());if(list[i].from>=d)list.splice(i,1);else list[i].until=d;}
-function editPlan(list,row,vals,s){
- if(!row) return configRow(list,row,vals);
- const oldId=row.id;configRow(list,row,vals);
- if(row.until===M.setFrom(today())){
+function removeRow(list,id,now){const i=list.findIndex(r=>r.id===id);if(i<0)return;if(list[i].from>=now)list.splice(i,1);else list[i].until=now;}
+function editPlan(list,row,vals,now,checks){
+ if(!row) return configRow(list,row,vals,now);
+ const oldId=row.id;configRow(list,row,vals,now);
+ if(row.until===now&&checks){
   const newId=list[list.indexOf(row)+1].id;
-  const map=s.checks[M.setFrom(today())];
+  const map=checks[now];
   if(map?.[oldId])map[newId]=true;
  }
 }
 function click(act,value){
  if(act==='month-day'&&writable(value)){setDate(value);setEdit('');render();window.scrollTo(0,0);}
- if(act==='remove-habit'&&today()<=M.END){
-  const row=get().routines.find(x=>x.id===value&&x.group==='habits'&&M.active(x,M.setFrom(today())));
-  if(row){setEdit(manageHabits);if(change(z=>removeRow(z.routines,value)))flash('Habit removed from your current list.');}
- }
- if(act==='pick-private'&&writable(value)){
-  privateDate=value;render();document.querySelector('#private-log')?.scrollIntoView({block:'nearest'});
- }
- if(act==='private-record'&&['','abstained','lapse'].includes(value)&&writable(privateDay())){
-  const d=privateDay();
-  if(change(z=>{if(value)z.private.logs[d]=value;else delete z.private.logs[d];})){
-   flash(value==='lapse'?'Logged. You can resume today.':value==='abstained'?'Logged. That day counts.':'Entry cleared.');
-   document.querySelector('[data-act="private-record"][data-value="'+value+'"]')?.focus({preventScroll:true});
+ if(act==='remove-habit'){
+  const s=get(), row=s.routines.find(x=>x.id===value&&x.group==='habits');
+  if(row&&editableP(row.phase??0)&&M.active(row,refDay(row.phase??0))){
+   setEdit(manageHabits);
+   if(change(z=>removeRow(z.routines,value,refDay(row.phase??0))))flash('Habit removed from this phase.');
   }
  }
 }
 function submit(f,data){
  const k=f.dataset.form, id=f.dataset.id, s=get(), getVal=n=>String(data.get(n)??'').trim(), label=getVal('label');let done=false;
  if(k==='habit'){
-   if(!label||today()>M.END)return;
-   const row=id?s.routines.find(x=>x.id===id&&x.group==='habits'&&M.active(x,M.setFrom(today()))):null;
+   const p=Number(data.get('phase'));
+   if(!label||!Number.isInteger(p)||!editableP(p))return;
+   const eff=refDay(p);
+   const row=id?s.routines.find(x=>x.id===id&&hasHabit(x,p)&&M.active(x,eff)):null;
    if(id&&!row)return;
    setEdit(manageHabits);
-   done=change(z=>editPlan(z.routines,row?z.routines.find(x=>x.id===id):null,{label:label.slice(0,180),group:'habits',days:row?.days??127,time:row?.time??'',timer:0},z));
+   done=change(z=>editPlan(z.routines,row?z.routines.find(x=>x.id===id):null,{label:label.slice(0,180),group:'habits',days:row?.days??127,time:row?.time??'',timer:0,phase:p},eff,z.checks));
    if(done)document.querySelector('[data-form="habit"] input')?.focus({preventScroll:true});
  }
- if(k==='private-name'){
-  if(change(z=>z.private.name=getVal('name').slice(0,180)))flash('Saved on this device.');
+ if(k==='phase-copy'){
+  const to=Number(data.get('to')), from=Number(data.get('from'));
+  if(!Number.isInteger(to)||!Number.isInteger(from)||to===from||!editableP(to)||!M.PHASES[from])return;
+  if(!confirm('Replace the '+pname(s,to)+' checklist with a copy of the '+pname(s,from)+' checklist?'))return;
+  const eff=refDay(to), source=phaseRows(s,from);
+  if(change(z=>{
+   for(const r of z.routines.filter(x=>hasHabit(x,to)&&M.active(x,eff)))removeRow(z.routines,r.id,eff);
+   for(const r of source)z.routines.push({id:M.id(),label:r.label,group:'habits',time:r.time,days:r.days,timer:0,phase:to,from:eff});
+  })){phaseSel=to;setEdit(manageHabits);flash('Checklist copied.');}
+  return;
+ }
+ if(k==='phase-names'){
+  if(change(z=>{z.phaseNames=M.PHASES.map((_,i)=>String(data.get('p'+i)??'').trim().slice(0,60));}))flash('Phase names saved.');
+  return;
+ }
+ if(k==='quotes'){
+  if(change(z=>{z.quotes=[0,1].map(i=>String(data.get('q'+i)??'').trim().slice(0,300)).filter(Boolean);}))flash('Quotes saved.');
   return;
  }
  if(k==='stage-plan'){
@@ -186,7 +194,7 @@ function submit(f,data){
   done=change(z=>{
    if(old?.rowId){z.routines=z.routines.filter(x=>x.id!==old.rowId);z.goals=z.goals.filter(x=>x.id!==old.rowId);}
    const rowId=type==='hold'?null:M.id(), from=now<=start?start:now;
-   if(type==='habit')z.routines.push({id:rowId,label,group:'habits',time:'',days:127,timer:0,from});
+   if(type==='habit')z.routines.push({id:rowId,label,group:'habits',time:'',days:127,timer:0,phase:M.phaseOf(from),from});
    if(type==='goal')z.goals.push({id:rowId,label,kind,done:false,added:now,from});
    z.stagePlans[stage]={type,kind,label:type==='hold'?'':label,rowId};
   });
@@ -197,7 +205,7 @@ function submit(f,data){
 function input(x){
  const {check:act,field}=x.dataset,k=x.value;
  if(field==='date'){if(writable(k)){setDate(k);setEdit('');render();}return;}
- if(field==='private-date'){if(writable(k)){privateDate=k;render();}return;}
+ if(field==='edit-phase'){const p=Number(k);if(Number.isInteger(p)&&editableP(p)){phaseSel=p;setEdit(manageHabits);render();}return;}
  if(act==='stage-goal'){
   const s=get(), g=s.goals.find(a=>a.id===k&&a.from<=today());
   if(g)change(z=>z.goals.find(y=>y.id===k).done=x.checked);
@@ -212,15 +220,15 @@ function starter(raw){
  if(raw.version!==1||!Array.isArray(raw.routines)||!Array.isArray(raw.reset))throw Error('This starter setup isn’t supported.');
  const rows=M.normalize({...M.defaults(),routines:raw.routines,reset:raw.reset}).routines.filter(r=>r.group==='habits');
  if(!rows.length){flash('This starter contains no daily habits.');return;}
- if(!confirm('Load missing daily habits from this starter? It will not change your history or private tracker.'))return;
- const baseline=M.defaults().routines, now=M.setFrom(today());
+ if(!confirm('Load missing daily habits from this starter? It will not change your history.'))return;
+ const baseline=M.defaults().routines, now=M.setFrom(today()), p=cur();
  if(change(z=>{
    for(const r of rows){
      const base=baseline.find(x=>x.id===r.id);
      const current=z.routines.find(x=>x.id===r.id);
      if(current&&base&&!current.until&&Object.keys(base).every(k=>current[k]===base[k])){
        if(!Object.values(z.checks).some(x=>x[r.id]))Object.assign(current,r);
-     }else if(!current&&!base)z.routines.push({...r,from:now});
+     }else if(!current&&!base)z.routines.push({...r,phase:p,from:now});
    }
  })){flash('Daily habits loaded on this device.');}
 }
@@ -229,5 +237,6 @@ function revealMilestone(){
  if(!Object.hasOwn(milestones,n)||get().milestoneSeen['day-'+n])return;
  if(change(z=>z.milestoneSeen['day-'+n]=true,{paint:false}))celebrate('Day '+n+' · '+milestones[n]);
 }
-return {render:paint,click,submit,input,starter,revealMilestone};
+const paint=view=>({today:todayView,progress:progressView}[view]??todayView)();
+return {render:paint,click,submit,input,starter,revealMilestone,settingsPanels};
 });
