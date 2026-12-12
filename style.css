@@ -63,7 +63,7 @@ h2{font-weight:730;letter-spacing:-.032em}
 .check input:checked:after,.primary{color:#09090b}
 .check input:checked + span{color:#e0e0e4}
 .check small{font-weight:650;color:var(--soft)}
-.habit-card .card-head h2{color:var(--green)}
+.habit-card .card-head h2{color:var(--red)}
 .habit-card .card-head .inline{gap:2px}
 .habit-card .card-head button{padding-inline:8px}
 .sort-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:3px;position:relative;min-height:44px}
