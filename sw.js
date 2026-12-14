@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='winter-arc-shell:';
-const CACHE=PREFIX+self.registration.scope+':v16-preview';
-const SHELL=['./','./index.html','./style.css','./app.js','./model.js','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-maskable.png'];
+const CACHE=PREFIX+self.registration.scope+':v17-rename';
+const SHELL=['./','./index.html','./style.css','./main.js','./data.js','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-maskable.png'];
 const urls=new Set(SHELL.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL))));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{

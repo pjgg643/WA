@@ -10,6 +10,6 @@ The challenge runs December 8, 2026 through March 7, 2027.
 ## Update GitHub Pages
 
 1. Export a JSON backup first. Keep backups off GitHub.
-2. Replace the app files in your Pages folder with these, include `.nojekyll`, and **delete `arc.js`** (it's no longer used). Commit once.
+2. Upload these files to your Pages folder, include `.nojekyll`, and **delete `app.js`, `model.js` and `arc.js`** (replaced by `main.js` and `data.js`). Commit once.
 3. After Pages deploys, close the app fully and reopen it at the same URL. Don't clear site data.
 4. To get the new snowflake icon, remove the Home Screen app and add it again from Safari. Then restore your backup if your data doesn't appear.
