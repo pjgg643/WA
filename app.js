@@ -2,10 +2,11 @@ import * as M from './model.js';
 let state, storageIssue='';
 try {const raw=localStorage.getItem(M.KEY); state=raw?M.normalize(JSON.parse(raw)):M.defaults();}
 catch {state=M.defaults(); storageIssue='Saved data couldn’t be read. It has not been overwritten. Use Settings to restore a backup.';}
-let protect=!!storageIssue, view=state.prepDone?'today':'prep', edit='', previous='today', selected='';
+let protect=!!storageIssue, view='today', edit='', previous='today', selected='', schedId='';
 const screen=document.querySelector('#screen'), nav=document.querySelector('#nav'), toast=document.querySelector('#toast');
-const H=M.escape, button=(text,act,value='',cls='quiet')=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-value="'+H(value)+'">'+H(text)+'</button>';
-let toastTimer, clockDate=M.key(), arc=null;
+const H=M.escape;
+const button=(text,act,value='',cls='quiet')=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-value="'+H(value)+'">'+H(text)+'</button>';
+let toastTimer, clockDate=M.key();
 function flash(message){clearTimeout(toastTimer);toast.textContent=message;toast.classList.add('visible');toastTimer=setTimeout(()=>toast.classList.remove('visible'),4000);}
 function save(next=state,{restore=false}={}){
   if(protect&&!restore){flash('Storage is protected. Restore a backup before changing data.');return false;}
@@ -13,13 +14,15 @@ function save(next=state,{restore=false}={}){
   catch{storageIssue='This device couldn’t save changes. Export a backup before closing the app.';flash(storageIssue);return false;}
 }
 function change(fn,{paint=true}={}){const next=structuredClone(state);fn(next);const ok=save(next);if(paint)render();return ok;}
-function refresh(){screen.focus({preventScroll:true});window.scrollTo(0,0);}
-function go(name){view=name;edit='';render();refresh();if(name==='today')arc?.revealMilestone();}
-function check(text,action,value,done,time=''){return '<label class="check"><input type="checkbox" data-check="'+action+'" value="'+H(value)+'" '+(done?'checked':'')+'><span class="check-copy">'+(time?'<small>'+H(time)+'</small>':'')+H(text)+'</span></label>'}
-// A reordering wrapper keeps item identity and checkmarks independent of position.
+// Saves the migrated shape once so retired features are cleared.
+if(!protect)save(state);
+function go(name){view=name;edit='';render();screen.focus({preventScroll:true});window.scrollTo(0,0);}
+function check(text,action,value,done){return '<label class="check"><input type="checkbox" data-check="'+action+'" value="'+H(value)+'" '+(done?'checked':'')+'><span class="check-copy">'+H(text)+'</span></label>'}
 function sortable(group,id,content){
  return '<div class="sort-row" data-sort="'+H(group)+'" data-row="'+H(id)+'"><div class="sort-content">'+content+'</div><button class="grip" type="button" aria-label="Reorder item. Drag or use the arrow keys." title="Drag or use arrow keys" data-grip>⠿</button></div>';
 }
+
+// ---------- Background photo ----------
 const photo=document.querySelector('#backdrop-photo');
 function applyPhoto(){if(state.photo){if(photo.getAttribute('src')!==state.photo)photo.src=state.photo;photo.hidden=false;}else{photo.hidden=true;photo.removeAttribute('src');}}
 async function choosePhoto(file){
@@ -39,94 +42,323 @@ async function choosePhoto(file){
   if(change(s=>s.photo=data))flash('Background saved on this device.');
  }catch{flash('Couldn’t open that photo. Try a JPEG or PNG.');}finally{URL.revokeObjectURL(url);}
 }
-function prep(){
- const total=state.prep.length,done=state.prep.filter(x=>x.done).length;
- return '<header class="page-head prep-head"><p class="eyebrow">DECEMBER 7, 2026</p><h1>Prep Day</h1><p>Make tonight’s list. Start fresh tomorrow.</p></header>'+
- '<section class="card list"><div class="card-head"><h2>Tonight’s to-dos</h2><span class="counter">'+done+' / '+total+'</span></div>'+
- '<form class="inline edit-row" data-form="prep-add"><input name="label" maxlength="180" required placeholder="Add a to-do" aria-label="New to-do"><button class="primary">Add</button></form>'+
- (total?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'<p class="muted">Nothing on your list yet.</p>')+
- state.prep.map(x=>sortable('prep',x.id,edit===x.id?'<form class="inline edit-row" data-form="prep-row" data-id="'+x.id+'"><input name="label" maxlength="180" required value="'+H(x.label)+'" aria-label="To-do"><button class="quiet">Save</button>'+button('Remove','remove-prep',x.id)+'</form>':'<div class="between">'+check(x.label,'prep',x.id,x.done)+button('Edit','edit',x.id)+'</div>')).join('')+'</section>'+
- '<section class="card finish"><p>'+(state.prepDone?'Prep Day is complete.':'Mark Prep Day complete when you’re ready. You don’t have to check every box.')+'</p>'+button(state.prepDone?'Open Winter Arc':'Mark Prep Day complete',state.prepDone?'home':'clear','','primary')+'<small>Day 1: Dec 8, 2026 · Day 90: Mar 7, 2027</small></section>';
-}
-function quotesHTML(){const q=(state.quotes||[]).filter(Boolean);return q.length?'<blockquote class="app-quotes">'+q.map(x=>'<p>“'+H(x)+'”</p>').join('')+'</blockquote>':'';}
-function render(){
-  applyPhoto();
-  nav.hidden=!state.prepDone; nav.innerHTML=state.prepDone?[['today','Today','◉'],['progress','Progress','↗']].map(([n,label,icon])=>'<button type="button" data-act="tab" data-value="'+n+'"'+(view===n?' aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join(''):'';
-  const banner=quotesHTML()+(storageIssue?'<p class="warning" role="alert">'+H(storageIssue)+'</p>':'');
-  screen.innerHTML=banner+(view==='prep'?prep():view==='settings'?settings():arc?arc.render(view):'<h1>Winter Arc</h1>');
 
+// ---------- Dates and the daily checklist ----------
+const today=()=>M.key();
+const latest=()=>today()>M.END?M.END:today();
+const chosen=()=>M.inArc(selected)&&selected<=latest()?selected:M.setFrom(latest());
+const writable=d=>M.isDate(d)&&M.inArc(d)&&d<=today();
+const editDay=()=>M.setFrom(today());
+const bar=p=>'<progress max="100" value="'+p+'" aria-label="Completion '+p+' percent">'+p+'%</progress>';
+const field=(label,name,value='',opts='')=>'<label class="field"><span>'+H(label)+'</span><input name="'+name+'" value="'+H(value)+'" '+opts+'></label>';
+const manage='checklist:manage';
+const checklist=(s,d)=>s.routines.filter(r=>r.group==='habits'&&M.active(r,d)&&(r.days&(1<<M.weekday(d))));
+const current=s=>s.routines.filter(r=>r.group==='habits'&&M.active(r,editDay()));
+function tally(d){const rows=checklist(state,d);return [rows.filter(r=>state.checks[d]?.[r.id]).length,rows.length];}
+// Renaming an item that already has history ends the old row today and starts a new one, so past check-ins keep their label.
+function editRow(list,row,label,checks){
+ const now=editDay();
+ if(!row){list.push({id:M.id(),label,group:'habits',time:'',days:127,timer:0,from:now});return;}
+ if(row.from>=now){row.label=label;return;}
+ row.until=now;const fresh={id:M.id(),label,group:'habits',time:row.time,days:row.days,timer:0,from:now};
+ list.splice(list.indexOf(row)+1,0,fresh);
+ if(checks[now]?.[row.id])checks[now][fresh.id]=true;
 }
-function settings(){return '<p class="eyebrow">DEVICE / DATA</p><h1>Settings</h1>'+(arc?arc.settingsPanels():'')+'<section class="card"><h2>Background photo</h2><p>Choose a photo from this device. It never leaves the app unless you include it in a backup.</p><label class="file">Choose a photo<input type="file" id="photo" accept="image/*"></label>'+(state.photo?button('Remove background photo','remove-photo'):'')+'</section>'+'<section class="card"><h2>Backups</h2><p>Your entries are stored in this browser on this device. Clearing site data, changing the site URL, or reinstalling can remove access to them. Keep a backup somewhere you control.</p>'+'<label class="check"><input id="photo-export" type="checkbox"><span>Include background photo</span></label>'+button('Export JSON','export','','primary')+'<label class="file">Restore backup or load starter setup<input type="file" id="import" accept=".json,application/json"></label><small>Restoring a backup replaces current habit data. A starter setup adds missing daily habits without restoring history.</small></section>'+'<section class="card"><h2>On your iPhone</h2><p>Open your published site in Safari, tap Share, then Add to Home Screen. If you entered data in Safari first and it isn’t visible from the icon, export it from Safari and restore it in the installed app.</p><p id="offline-note">Offline access is prepared after the first successful online load.</p></section>'+button('View Prep Day','tab','prep')+button('Back','back');}
+function removeRow(list,id){const i=list.findIndex(r=>r.id===id);if(i<0)return;const now=editDay();if(list[i].from>=now)list.splice(i,1);else list[i].until=now;}
+function itemForm(row){
+ return '<form class="configure" data-form="check-item" data-id="'+H(row?.id??'')+'">'+field('Item name','label',row?.label??'','maxlength="180" required autocomplete="off"')+
+ '<div class="inline wrap actions"><button class="primary">'+(row?'Save item':'Add item')+'</button>'+(row?button('Cancel','edit',manage)+button('Remove item','remove-check',row.id):'')+'</div></form>';
+}
+function checklistCard(d){
+ const e=edit, rows=current(state), configuring=e===manage||rows.some(r=>r.id===e);
+ const shown=configuring?rows:checklist(state,d), [n,total]=tally(d);
+ const body=shown.map(r=>configuring?sortable('habits',r.id,e===r.id?itemForm(r):'<div class="between"><div>'+H(r.label)+'</div>'+button('Rename','edit',r.id)+'</div>'):
+  '<div class="task-line">'+check(r.label,'daily',r.id,!!state.checks[d]?.[r.id])+'</div>').join('');
+ return '<section class="card list habit-card"><div class="card-head"><h2>Daily checklist</h2><div class="inline"><span class="counter">'+n+' / '+total+'</span>'+
+ button(configuring?'Done':'Edit list','edit',configuring?'':manage)+'</div></div>'+
+ (configuring?(rows.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'')+body+(e===manage?itemForm(null):button('Add an item','edit',manage,'primary')):
+  !shown.length?'<p class="muted">No items yet. Tap Edit list to add some.</p>':'<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
+}
+
+// ---------- Routines ----------
+const dayList=days=>days===127?'Every day':M.DAYS.filter((_,i)=>days&(1<<i)).join(', ')||'No days chosen';
+function schedSummary(x){
+ const when=x.kind==='default'?'When no override applies':x.kind==='weekday'?dayList(x.days):(x.from&&x.through?M.showDate(x.from)+' – '+M.showDate(x.through):'Dates not set')+(x.kind==='range'&&x.days!==127?' · '+dayList(x.days):'');
+ return when+' · '+(x.fixed?'set times':'times not fixed');
+}
+const rItem=it=>'<span class="r-emoji">'+H(it.emoji||'•')+'</span><span class="r-time">'+H(it.time)+'</span><span class="r-task">'+H(it.task)+'</span>';
+function routineCard(sc,w){
+ const items=sc[w], started=state.runs[today()]?.[w];
+ return '<section class="card routine-card"><div class="card-head"><h2>'+(w==='am'?'AM routine':'PM routine')+'</h2><div class="inline"><small>'+H(sc.name)+'</small>'+button('Edit','open-sched',sc.id)+'</div></div>'+
+ (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Tap Edit to add some.</p>')+
+ (!sc.fixed&&items.length?button(started?'Restart live view':'Start live view','live-start',w):'')+'</section>';
+}
+function todayView(){
+ const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,now), run=currentRun();
+ const [done,total]=tally(d);
+ return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS DECEMBER 8')+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?M.percent(done,total)+'%':'—')+'</span></div>'+
+ '<p class="muted">'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+(d!==M.setFrom(now)?' · reviewing a past day':'')+'</p></header>'+
+ (run&&state.liveClosed===run.key?'<div class="live-bar">'+button('Open live view','live-open','','primary')+'</div>':'')+
+ checklistCard(d)+routineCard(sc,'am')+routineCard(sc,'pm')+
+ (now>=M.START?'<label class="date-field"><span>Review day</span><input type="date" data-field="date" min="'+M.START+'" max="'+M.setFrom(latest())+'" value="'+d+'"></label>':'');
+}
+const dayToggle=(days,prefix)=>'<div class="day-toggle">'+M.DAYS.map((a,i)=>'<label><input type="checkbox" name="'+prefix+i+'" '+(days&(1<<i)?'checked':'')+'><span>'+a.slice(0,2)+'</span></label>').join('')+'</div>';
+const readDays=(data,prefix)=>M.DAYS.reduce((t,_,i)=>data.get(prefix+i)?t|(1<<i):t,0);
+function routineItemForm(x,w,it){
+ return '<form class="configure" data-form="r-item" data-sched="'+x.id+'" data-which="'+w+'" data-id="'+(it?it.id:'')+'"><div class="row3">'+
+ '<label class="field"><span>Emoji</span><input name="emoji" maxlength="16" value="'+H(it?.emoji??'')+'" placeholder="🙂" autocomplete="off"></label>'+
+ '<label class="field"><span>'+(x.fixed?'Time':'Length')+'</span><input name="time" maxlength="40" value="'+H(it?.time??'')+'" placeholder="'+(x.fixed?'5–5:15am':'30 min')+'" autocomplete="off"></label>'+
+ '<label class="field"><span>Task</span><input name="task" maxlength="180" required value="'+H(it?.task??'')+'" autocomplete="off"></label></div>'+
+ '<div class="inline wrap actions"><button class="primary">'+(it?'Save':'Add')+'</button>'+(it?button('Cancel','edit','')+button('Remove','remove-item',x.id+'|'+w+'|'+it.id):'')+'</div></form>';
+}
+function routineEditor(x,w){
+ const items=x[w];
+ return '<section class="card list"><div class="card-head"><h2>'+(w==='am'?'AM routine':'PM routine')+'</h2><span class="counter">'+items.length+'</span></div>'+
+ (items.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'<p class="muted">No items yet.</p>')+
+ items.map(it=>sortable(x.id+':'+w,it.id,edit===it.id?routineItemForm(x,w,it):'<div class="between"><div class="routine-item">'+rItem(it)+'</div>'+button('Edit','edit',it.id)+'</div>')).join('')+
+ routineItemForm(x,w,null)+'</section>';
+}
+function schedView(){
+ const x=state.schedules.find(s=>s.id===schedId);if(!x){view='settings';return settings();}
+ const def=x.kind==='default';
+ const meta='<section class="card"><form data-form="sched-meta" data-id="'+x.id+'">'+
+ (def?'<p>Used on any day that no override covers.</p>':field('Override name','name',x.name,'maxlength="60" required')+
+  '<label class="field"><span>Applies to</span><select name="kind"><option value="weekday"'+(x.kind==='weekday'?' selected':'')+'>Every week on the days below</option><option value="range"'+(x.kind==='range'?' selected':'')+'>A date range (only the days below)</option></select></label>'+
+  '<div class="two"><label class="field"><span>From (date range)</span><input type="date" name="from" value="'+x.from+'"></label><label class="field"><span>Through (date range)</span><input type="date" name="through" value="'+x.through+'"></label></div>'+
+  '<fieldset><legend>Days</legend>'+dayToggle(x.days,'d')+'</fieldset>')+
+ '<label class="check"><input type="checkbox" name="fixed" '+(x.fixed?'checked':'')+'><span>Times are fixed<small>On: live view follows the clock. Type times like 5am or 5–5:15am. Off: live view starts when you open the app. Type lengths like 30 min.</small></span></label>'+
+ '<button class="primary">Save routine settings</button></form></section>';
+ const others=state.schedules.filter(s=>s.id!==x.id);
+ const copy=others.length?'<section class="card"><h2>Copy from another routine</h2><form data-form="copy" data-id="'+x.id+'" class="inline wrap copy-row"><label class="field grow"><span>Replace both lists with a copy of</span><select name="from">'+others.map(s=>'<option value="'+s.id+'">'+H(s.name)+'</option>').join('')+'</select></label><button class="quiet">Copy</button></form></section>':'';
+ return '<p class="eyebrow">ROUTINE</p><h1>'+H(x.name)+'</h1><p class="muted">'+H(schedSummary(x))+'</p>'+meta+routineEditor(x,'am')+routineEditor(x,'pm')+copy+
+ '<div class="inline wrap">'+button('Preview live view','preview-sched',x.id,'primary')+button('Back to settings','tab','settings')+(def?'':button('Delete this override','del-sched',x.id))+'</div>';
+}
+
+// ---------- Progress ----------
+function monthCard(d){
+ const month=d.slice(0,7)+'-01';
+ const [y,m]=month.split('-').map(Number), end=M.add(new Date(Date.UTC(y,m,1)).toISOString().slice(0,10),-1);
+ const thru=latest()<end?latest():end;
+ const range=Array.from({length:Math.max(0,M.difference(thru,month)+1)},(_,i)=>M.add(month,i)).filter(M.inArc);
+ const [done,total]=range.reduce(([a,b],day)=>{const [c,e]=tally(day);return [a+c,b+e];},[0,0]);
+ const pct=M.percent(done,total);
+ const ring='<div class="month-metric green"><svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="19"/><circle class="fill" cx="24" cy="24" r="19" pathLength="100" stroke-dasharray="'+pct+' 100" transform="rotate(-90 24 24)"/></svg><div><strong>'+(total?pct+'%':'—')+'</strong><small>Checklist completion · '+done+' / '+total+'</small></div></div>';
+ const days=range.map(day=>{const [a,b]=tally(day);
+  return '<button class="month-day" type="button" data-act="month-day" data-value="'+day+'" aria-label="'+H(M.showDate(day)+': '+(b?a+' of '+b+' checked':'nothing scheduled'))+'"><span>'+Number(day.slice(-2))+'</span>'+(b?'<progress class="green" max="100" value="'+M.percent(a,b)+'" aria-hidden="true"></progress>':'')+'</button>';}).join('');
+ return '<section class="card month-card"><div class="card-head"><h2>Month to date</h2><small>'+H(M.showDate(month,{month:'long',year:'numeric'}))+'</small></div><div class="month-metrics habit-metric">'+ring+'</div>'+
+ (range.length?'<div class="month-grid">'+M.DAYS.map(a=>'<small>'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(M.weekday(range[0]))+days+'</div><small>Tap a date to review it on the Today tab.</small>':'<p>Completion appears here on Dec 8.</p>')+'</section>';
+}
+function progressView(){
+ const n=M.arcDay(today());
+ const sum=Array.from({length:n},(_,i)=>tally(M.add(M.START,i))).reduce(([a,b],[c,e])=>[a+c,b+e],[0,0]);
+ const weeks=Array.from({length:Math.ceil(n/7)},(_,i)=>{
+  const from=M.add(M.START,i*7),to=M.add(from,Math.min(6,n-i*7-1));
+  const [done,total]=Array.from({length:M.difference(to,from)+1},(_,j)=>tally(M.add(from,j))).reduce(([a,b],[c,e])=>[a+c,b+e],[0,0]);
+  return '<div class="weekly-row"><div class="between"><span>Week '+(i+1)+' · '+H(M.showDate(from))+'</span><strong>'+(total?M.percent(done,total)+'%':'—')+'</strong></div>'+bar(M.percent(done,total))+'</div>';
+ }).reverse().join('');
+ return '<header class="page-head"><p class="eyebrow">DEC 8 – MAR 7</p><h1>Progress</h1></header>'+monthCard(M.setFrom(latest()))+
+ '<section class="card"><div class="between"><h2>90-day completion</h2><strong class="day-pct">'+(sum[1]?M.percent(...sum)+'%':'—')+'</strong></div><p>Checklist items checked out of the items on your list through today.</p>'+bar(M.percent(...sum))+'<small>Day '+n+' / 90 · '+sum[0]+' of '+sum[1]+' checked</small></section>'+
+ '<section class="card"><h2>By week</h2>'+(weeks||'<p>Tracking starts Dec 8.</p>')+'</section>';
+}
+
+// ---------- Settings ----------
+function settings(){
+ const def=state.schedules.find(x=>x.kind==='default'), others=state.schedules.filter(x=>x.kind!=='default');
+ const row=x=>'<div class="between"><div><strong>'+H(x.name)+'</strong><small>'+H(schedSummary(x))+'</small></div>'+button('Edit','open-sched',x.id)+'</div>';
+ return '<p class="eyebrow">DEVICE / DATA</p><h1>Settings</h1>'+
+ '<section class="card list"><h2>Routines</h2><p>The default routine runs unless an override matches the day. A date-range override beats a weekday override. If two of the same kind match, the higher one wins.</p>'+
+ '<div class="sched-row">'+row(def)+'</div>'+(others.length?'<p class="reorder-note">Drag ⠿ to reorder overrides.</p>':'')+others.map(x=>sortable('scheds',x.id,row(x))).join('')+
+ '<div class="inline wrap actions">'+button('Preview tomorrow’s live view','preview-tomorrow','','primary')+'</div><div class="inline wrap actions">'+button('Add weekday override','add-sched','weekday')+button('Add date-range override','add-sched','range')+'</div></section>'+
+ '<section class="card"><h2>Background photo</h2><p>Choose a photo from this device. It never leaves the app unless you include it in a backup.</p><label class="file">Choose a photo<input type="file" id="photo" accept="image/*"></label>'+(state.photo?button('Remove background photo','remove-photo'):'')+'</section>'+
+ '<section class="card"><h2>Backups</h2><p>Your entries are stored in this browser on this device. Clearing site data, changing the site URL, or reinstalling can remove access to them. Keep a backup somewhere you control.</p>'+
+ '<label class="check"><input id="photo-export" type="checkbox"><span>Include background photo</span></label>'+button('Export JSON','export','','primary')+
+ '<label class="file">Restore backup<input type="file" id="import" accept=".json,application/json"></label><small>Restoring a backup replaces your current data.</small></section>'+button('Back','back');
+}
 function download(){const file=new Blob([JSON.stringify(M.backup(state,document.querySelector('#photo-export')?.checked===true),null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='winter-arc-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),8000);flash('Backup ready. Choose where to save it.');}
 async function restore(file){if(!file)return;
  try{if(file.size>8_000_000)throw Error('That file is too large for a Winter Arc backup.');const raw=JSON.parse(await file.text());
- if(raw?.format==='winter-arc-starter'){if(!arc)throw Error('Open Winter Arc before importing a starter setup.');arc.starter(raw);return;}
- const next=M.recover(raw,state);if(!confirm('Restore this backup? It will replace your current habit data.'))return;
- if(save(next,{restore:true})){go(state.prepDone?'today':'prep');flash('Backup restored.');}
+ const next=M.recover(raw,state);if(!confirm('Restore this backup? It will replace your current data.'))return;
+ if(save(next,{restore:true})){go('today');flash('Backup restored.');}
  }catch(e){flash(e instanceof SyntaxError?'Couldn’t read that JSON file.':e.message);}
 }
-function celebrate(title){const node=document.createElement('div');node.className='celebrate';node.setAttribute('role','status');node.innerHTML='<div><span aria-hidden="true">✦</span><strong>'+H(title)+'</strong></div>';document.body.append(node);setTimeout(()=>node.remove(),1700);}
+
+function render(){
+ applyPhoto();
+ nav.hidden=false;
+ nav.innerHTML=[['today','Today','◉'],['progress','Progress','↗']].map(([n,label,icon])=>'<button type="button" data-act="tab" data-value="'+n+'"'+(view===n?' aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join('');
+ const banner=storageIssue?'<p class="warning" role="alert">'+H(storageIssue)+'</p>':'';
+ screen.innerHTML=banner+(view==='settings'?settings():view==='sched'?schedView():view==='progress'?progressView():todayView());
+}
+
+// ---------- Live view ----------
+const live=document.createElement('div');
+live.id='live';live.hidden=true;live.setAttribute('role','dialog');live.setAttribute('aria-label','Live routine');
+live.innerHTML='<button class="live-x" type="button" data-act="live-close" aria-label="Close live view">✕</button><div class="live-body"><div class="live-emoji"></div><div class="live-task"></div><div class="live-clock" aria-live="off"></div><div class="live-next"></div><div class="live-tag" hidden>PREVIEW · 10× SPEED</div></div>';
+document.body.append(live);
+const L={emoji:live.querySelector('.live-emoji'),task:live.querySelector('.live-task'),clock:live.querySelector('.live-clock'),next:live.querySelector('.live-next')};
+let shown=false, wake=null, liveKey='', preview=null;
+const tag=live.querySelector('.live-tag');
+function currentRun(now=Date.now()){
+ const d=M.key(new Date(now)), sc=M.scheduleFor(state,d), mid=new Date(now);mid.setHours(0,0,0,0);
+ for(const w of ['am','pm']){
+  const st=state.runs[d]?.[w];
+  const tl=sc.fixed?M.fixedTimeline(sc[w],w,mid.getTime()):st?M.flexTimeline(sc[w],st):[];
+  if(!tl.length)continue;
+  const end=tl.at(-1).end;
+  if(now>=tl[0].start&&now<end)return {key:d+':'+w,tl,end,idx:tl.findLastIndex(x=>x.start<=now)};
+ }
+ return null;
+}
+const pad=n=>String(n).padStart(2,'0');
+const countdown=ms=>{const s=Math.ceil(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+':'+pad(m):pad(m))+':'+pad(s%60);};
+const clockLabel=ms=>new Date(ms).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+// White until five minutes remain, then pale red deepening to bright red at 00:00.
+const redFor=rem=>{const t=Math.min(1,Math.max(0,1-rem/300000));return 'hsl(0,'+Math.round(45+55*t)+'%,'+Math.round(84-34*t)+'%)';};
+const setText=(el,v)=>{if(el.textContent!==v)el.textContent=v;};
+function paintLive(run,now=Date.now()){
+ const i=run.idx, since=now-run.tl[i].start;
+ let show=i, bg='#000', fg='';
+ if(i>0&&since<1500){show=i-1;const on=Math.floor(since/250)%2===0;bg=on?'#ff1a1a':'#000';fg=on?'#000':'#ff1a1a';}
+ else if(since<(i>0?6500:5000)){bg='#00d65f';fg='#000';}
+ const it=run.tl[show], next=run.tl[show+1], rem=show<i?0:Math.max(0,(next?next.start:run.end)-now);
+ if(!fg)fg=rem>300000?'#fff':redFor(rem);
+ live.style.background=bg;live.style.color=fg;
+ setText(L.emoji,it.emoji||'');setText(L.task,it.task);setText(L.clock,countdown(rem));
+ setText(L.next,next?'Up next: '+clockLabel(next.start)+' · '+next.task:'Up next: routine complete');
+}
+async function holdWake(){try{if(shown&&!wake&&'wakeLock' in navigator){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null;});}}catch{}}
+function showLive(){shown=true;live.hidden=false;document.body.classList.add('live-on');holdWake();}
+function hideLive(){shown=false;live.hidden=true;document.body.classList.remove('live-on');wake?.release().catch(()=>{});wake=null;}
+function tick(){
+ if(preview){
+  const now=preview.base+(Date.now()-preview.real)*10;
+  if(now>=preview.end){stopPreview();return;}
+  if(!shown)showLive();
+  paintLive({tl:preview.tl,end:preview.end,idx:preview.tl.findLastIndex(x=>x.start<=now)},now);return;
+ }
+ const run=currentRun(), closed=run&&state.liveClosed===run.key, k=run?run.key+(closed?':closed':''):'';
+ if(k!==liveKey){liveKey=k;if(view==='today')render();}
+ if(!run||closed){if(shown)hideLive();return;}
+ if(!shown)showLive();
+ paintLive(run);
+}
+function startRun(w){
+ const d=today();
+ change(s=>{s.runs[d]={...(s.runs[d]||{}),[w]:Date.now()};s.liveClosed='';const keys=Object.keys(s.runs).sort();while(keys.length>7)delete s.runs[keys.shift()];},{paint:false});
+ tick();
+}
+// Preview plays a routine at 10x speed, starting just over 5 minutes before a task change.
+function startPreview(sc,day){
+ const mid=new Date(day+'T00:00:00').getTime(), w=sc.am.length?'am':'pm';
+ const tl=sc.fixed?M.fixedTimeline(sc[w],w,mid):M.flexTimeline(sc[w],mid+8*3600000);
+ if(!tl.length){flash(sc.fixed&&sc[w].length?'Add times live view can read, like 5am, to preview.':'Add routine items to preview the live view.');return;}
+ const change=tl[1]?tl[1].start:tl[0].end;
+ preview={tl,end:tl.at(-1).end,real:Date.now(),base:Math.max(tl[0].start,change-320000)};
+ tag.hidden=false;tick();
+}
+function stopPreview(){preview=null;tag.hidden=true;hideLive();liveKey='';tick();}
+// On days without set times, opening the app starts the AM routine, or the PM routine after noon once AM has run.
+function autoStart(){
+ const d=today(), sc=M.scheduleFor(state,d);
+ if(!sc||sc.fixed||currentRun())return;
+ const r=state.runs[d]||{};
+ const w=!r.am&&sc.am.length?'am':!r.pm&&sc.pm.length&&new Date().getHours()>=12?'pm':'';
+ if(w)startRun(w);
+}
+
+// ---------- Events ----------
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const {act,value}=b.dataset;
- if(act==='home')go(state.prepDone?'today':'prep');
- else if(act==='tab'){if(value==='prep'||(state.prepDone&&['today','progress'].includes(value)))go(value);}
- else if(act==='settings'){if(view!=='settings')previous=view;go('settings');}
+ if(act==='home')go('today');
+ else if(act==='tab'){if(['today','progress','settings'].includes(value))go(value);}
+ else if(act==='settings'){if(!['settings','sched'].includes(view))previous=view;go('settings');}
  else if(act==='back')go(previous);
  else if(act==='edit'){edit=edit===value?'':value;render();}
- else if(act==='remove-prep'){edit='';change(s=>s.prep=s.prep.filter(x=>x.id!==value));}
+ else if(act==='remove-check'){edit=manage;if(change(s=>removeRow(s.routines,value)))flash('Item removed from your list.');}
+ else if(act==='open-sched'){schedId=value;go('sched');}
+ else if(act==='add-sched'){
+  const id=M.id(), range=value==='range';
+  if(change(s=>s.schedules.push({id,kind:range?'range':'weekday',name:range?'Date range':'Weekday override',days:range?127:0,from:range?editDay():'',through:'',fixed:true,am:[],pm:[]}),{paint:false})){schedId=id;go('sched');}
+ }
+ else if(act==='del-sched'){if(confirm('Delete this override and its items?')&&change(s=>s.schedules=s.schedules.filter(x=>x.id!==value||x.kind==='default'),{paint:false}))go('settings');}
+ else if(act==='remove-item'){const [sid,w,iid]=value.split('|');edit='';change(s=>{const x=s.schedules.find(y=>y.id===sid);if(x&&['am','pm'].includes(w))x[w]=x[w].filter(i=>i.id!==iid);});}
  else if(act==='remove-photo')change(s=>s.photo=null);
- else if(act==='clear'){if(change(s=>s.prepDone=new Date().toISOString(),{paint:false})){go('today');celebrate('Prep Day complete');}}
  else if(act==='export')download();
- else arc?.click(act,value,b);
+ else if(act==='month-day'&&writable(value)){selected=value;go('today');}
+ else if(act==='live-close'&&preview)stopPreview();
+ else if(act==='preview-tomorrow'){const d=M.add(today(),1);startPreview(M.scheduleFor(state,d),d);}
+ else if(act==='preview-sched'){const x=state.schedules.find(y=>y.id===value);if(x)startPreview(x,today());}
+ else if(act==='live-close'){const run=currentRun();if(run)change(s=>s.liveClosed=run.key,{paint:false});hideLive();liveKey='';tick();}
+ else if(act==='live-open'){change(s=>s.liveClosed='',{paint:false});tick();}
+ else if(act==='live-start'&&['am','pm'].includes(value))startRun(value);
 });
-document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)return;e.preventDefault();const data=new FormData(f), label=String(data.get('label')??'').trim(), id=f.dataset.id;
- if(['prep-add','prep-row'].includes(f.dataset.form)){
-  if(!label)return;const adding=f.dataset.form==='prep-add';edit='';
-  change(s=>{if(adding)s.prep.push({id:M.id(),label,done:false});else s.prep.find(x=>x.id===id).label=label;});
-  if(adding)document.querySelector('[data-form="prep-add"] input')?.focus({preventScroll:true});
+document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)return;e.preventDefault();
+ const data=new FormData(f), k=f.dataset.form, v=n=>String(data.get(n)??'').trim();
+ if(k==='check-item'){
+  const label=v('label').slice(0,180), id=f.dataset.id;if(!label)return;
+  const row=id?current(state).find(r=>r.id===id):null;if(id&&!row)return;
+  edit=manage;
+  if(change(s=>editRow(s.routines,row?s.routines.find(r=>r.id===id):null,label,s.checks)))document.querySelector('[data-form="check-item"] input')?.focus({preventScroll:true});
  }
- else arc?.submit(f,data);
+ else if(k==='r-item'){
+  const sid=f.dataset.sched, w=f.dataset.which, iid=f.dataset.id, task=v('task');
+  const x=state.schedules.find(y=>y.id===sid);if(!x||!task||!['am','pm'].includes(w))return;
+  const rec={emoji:v('emoji').slice(0,16),time:v('time').slice(0,40),task:task.slice(0,180)};
+  edit='';
+  if(change(s=>{const t=s.schedules.find(y=>y.id===sid);if(iid){const it=t[w].find(i=>i.id===iid);if(it)Object.assign(it,rec);}else t[w].push({id:M.id(),...rec});})){
+   flash(x.fixed&&!M.parseClock(rec.time,null,w)?'Saved. Live view can’t read that time yet. Try 5am or 5–5:15am.':'Saved.');
+   if(!iid)document.querySelector('form[data-form="r-item"][data-which="'+w+'"][data-id=""] input[name="emoji"]')?.focus({preventScroll:true});
+  }
+ }
+ else if(k==='sched-meta'){
+  const id=f.dataset.id;
+  change(s=>{const x=s.schedules.find(y=>y.id===id);if(!x)return;x.fixed=!!data.get('fixed');
+   if(x.kind!=='default'){x.name=v('name').slice(0,60)||x.name;x.kind=v('kind')==='range'?'range':'weekday';x.days=readDays(data,'d');
+    const a=v('from'),b=v('through');x.from=M.isDate(a)?a:'';x.through=M.isDate(b)?b:'';if(x.from&&x.through&&x.from>x.through)[x.from,x.through]=[x.through,x.from];}});
+  const x=state.schedules.find(y=>y.id===id);
+  flash(x.kind==='range'&&!(x.from&&x.through)?'Saved. Add both dates so this override can apply.':x.kind!=='default'&&!x.days?'Saved. Choose at least one day so this override can apply.':'Saved.');
+ }
+ else if(k==='copy'){
+  const to=f.dataset.id, src=state.schedules.find(x=>x.id===v('from'));
+  if(!src||!confirm('Replace this routine’s AM and PM items with a copy of '+src.name+'?'))return;
+  if(change(s=>{const x=s.schedules.find(y=>y.id===to);for(const w of ['am','pm'])x[w]=src[w].map(i=>({...i,id:M.id()}));}))flash('Copied.');
+ }
 });
-document.addEventListener('change',e=>{const x=e.target;if(x.id==='import'){const file=x.files[0];x.value='';restore(file);}
+document.addEventListener('change',e=>{const x=e.target;
+ if(x.id==='import'){const file=x.files[0];x.value='';restore(file);}
  else if(x.id==='photo'){const file=x.files[0];x.value='';choosePhoto(file);}
- else if(x.dataset.check==='prep'){
-  const ok=change(s=>s.prep.find(r=>r.id===x.value).done=x.checked,{paint:false});
-  if(!ok)x.checked=!x.checked;
-  const c=screen.querySelector('.counter');if(c)c.textContent=state.prep.filter(r=>r.done).length+' / '+state.prep.length;
+ else if(x.dataset.check==='daily'){
+  const d=chosen(), k=x.value;
+  if(!writable(d)||!checklist(state,d).some(r=>r.id===k)){x.checked=!x.checked;return;}
+  change(s=>{s.checks[d]??={};if(x.checked)s.checks[d][k]=true;else delete s.checks[d][k];});
+  Array.from(document.querySelectorAll('input[data-check="daily"]')).find(e=>e.value===k)?.focus({preventScroll:true});
  }
- else arc?.input(x);
+ else if(x.dataset.field==='date'){if(writable(x.value)){selected=x.value;edit='';render();}}
 });
-function timeTick(){const d=M.key();if(clockDate!==d){clockDate=d;render();if(view==='today')arc?.revealMilestone();}}
-setInterval(timeTick,1000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)timeTick();});
+function timeTick(){const d=M.key();if(clockDate!==d){clockDate=d;render();}}
+setInterval(()=>{timeTick();tick();},250);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){timeTick();autoStart();tick();holdWake();}});
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
-export function launch(factory){arc=factory({get:()=>state,button,check,sortable,change,save,go,render,flash,celebrate,getEdit:()=>edit,setEdit:v=>edit=v,getDate:()=>selected,setDate:v=>selected=v});render();if(view==='today')arc?.revealMilestone();}
-render();
+render();autoStart();tick();
 
-// Only handles suppress touch scrolling; the rest of each row scrolls normally.
+// ---------- Drag to reorder ----------
+function listFor(s,group){
+ if(group==='habits')return s.routines;
+ if(group==='scheds')return s.schedules;
+ const [sid,w]=group.split(':'), x=s.schedules.find(y=>y.id===sid);
+ return x&&['am','pm'].includes(w)?x[w]:null;
+}
 function moveRow(group,from,to){
  if(from===to)return;
- const done=change(s=>{
-  const rows=group==='prep'?s.prep:s.routines;
-  const a=rows.findIndex(x=>x.id===from),b=rows.findIndex(x=>x.id===to);
-  if(a<0||b<0)return;
-  rows.splice(b,0,rows.splice(a,1)[0]);
- });
+ const done=change(s=>{const rows=listFor(s,group);if(!rows)return;const a=rows.findIndex(x=>x.id===from),b=rows.findIndex(x=>x.id===to);if(a<0||b<0)return;rows.splice(b,0,rows.splice(a,1)[0]);});
  if(done)Array.from(screen.querySelectorAll('[data-grip]')).find(h=>h.closest('[data-row]').dataset.row===from)?.focus({preventScroll:true});
 }
 let drag=null;
-const cleanDrag=()=>{
- if(!drag)return;
- drag.row.classList.remove('dragging');drag.target?.classList.remove('drop-before','drop-after');
- const old=drag;drag=null;cancelAnimationFrame(old.raf);return old;
-};
+const cleanDrag=()=>{if(!drag)return;drag.row.classList.remove('dragging');drag.target?.classList.remove('drop-before','drop-after');const old=drag;drag=null;cancelAnimationFrame(old.raf);return old;};
 function trackDrag(){
  if(!drag)return;
  drag.target?.classList.remove('drop-before','drop-after');
  const row=document.elementFromPoint(drag.x,drag.y)?.closest('[data-sort]');
- if(row&&row!==drag.row&&row.dataset.sort===drag.row.dataset.sort){
-   drag.target=row;
-   row.classList.add(row.compareDocumentPosition(drag.row)&Node.DOCUMENT_POSITION_FOLLOWING?'drop-before':'drop-after');
- }
+ if(row&&row!==drag.row&&row.dataset.sort===drag.row.dataset.sort){drag.target=row;row.classList.add(row.compareDocumentPosition(drag.row)&Node.DOCUMENT_POSITION_FOLLOWING?'drop-before':'drop-after');}
 }
 document.addEventListener('pointerdown',e=>{
  const grip=e.target.closest('[data-grip]');if(!grip||!e.isPrimary||e.button!==0)return;
@@ -136,22 +368,13 @@ document.addEventListener('pointerdown',e=>{
  const edge=()=>{if(!drag)return;const dy=drag.y<95?-7:drag.y>innerHeight-105?7:0;if(dy&&drag.row.classList.contains('dragging')){window.scrollBy(0,dy);trackDrag();}drag.raf=requestAnimationFrame(edge);};
  drag.raf=requestAnimationFrame(edge);
 });
-document.addEventListener('pointermove',e=>{
- if(drag?.id!==e.pointerId)return;
- drag.x=e.clientX;drag.y=e.clientY;
- if(Math.abs(drag.y-drag.origin)>4||drag.row.classList.contains('dragging')){drag.row.classList.add('dragging');trackDrag();}
-});
-document.addEventListener('pointerup',e=>{
- if(drag?.id!==e.pointerId)return;
- const {row,target}=cleanDrag();if(target)moveRow(row.dataset.sort,row.dataset.row,target.dataset.row);
-});
-document.addEventListener('pointercancel',e=>{if(drag?.id===e.pointerId)cleanDrag()});
+document.addEventListener('pointermove',e=>{if(drag?.id!==e.pointerId)return;drag.x=e.clientX;drag.y=e.clientY;if(Math.abs(drag.y-drag.origin)>4||drag.row.classList.contains('dragging')){drag.row.classList.add('dragging');trackDrag();}});
+document.addEventListener('pointerup',e=>{if(drag?.id!==e.pointerId)return;const {row,target}=cleanDrag();if(target)moveRow(row.dataset.sort,row.dataset.row,target.dataset.row);});
+document.addEventListener('pointercancel',e=>{if(drag?.id===e.pointerId)cleanDrag();});
 document.addEventListener('keydown',e=>{
- const grip=e.target.closest('[data-grip]');
- if(!grip||!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+ const grip=e.target.closest('[data-grip]');if(!grip||!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
  e.preventDefault();
- const row=grip.closest('[data-sort]'), group=row.dataset.sort;
- const rows=Array.from(screen.querySelectorAll('[data-sort]')).filter(r=>r.dataset.sort===group);
+ const row=grip.closest('[data-sort]'), group=row.dataset.sort, rows=Array.from(screen.querySelectorAll('[data-sort]')).filter(r=>r.dataset.sort===group);
  const i=rows.indexOf(row), j=e.key==='Home'?0:e.key==='End'?rows.length-1:i+(e.key==='ArrowUp'?-1:1);
  if(rows[j])moveRow(group,row.dataset.row,rows[j].dataset.row);
 });

@@ -35,12 +35,16 @@ export const id=()=>globalThis.crypto?.randomUUID?.()??('id-'+Date.now().toStrin
 export const percent=(a,b)=>b?Math.round(a/b*100):0;
 export const setFrom=d=>d<START?START:d>END?END:d;
 export const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export function defaultSchedules(){return [
+ {id:'default',kind:'default',name:'Default',days:127,from:'',through:'',fixed:true,am:[],pm:[]},
+ {id:'saturday',kind:'weekday',name:'Saturday',days:1<<5,from:'',through:'',fixed:false,am:[],pm:[]},
+ {id:'sunday',kind:'weekday',name:'Sunday',days:1<<6,from:'',through:'',fixed:false,am:[],pm:[]}];}
 export function defaults(){
   const records=(data,group)=>data.map(([label,time='',days=127,timer=0],i)=>({id:group+'-'+i,label,group,time,days,timer,phase:0,from:START}));
   return {version:1,mountain:[],prep:[],prepDone:null,photo:null,stagePlans:{},
   routines:records([['FBYT & Pin during Freedom breaks only']],'habits'),
   reset:['Laundry and prepare clothes','Grocery delivery and food prep','Clean','Self-care','Prepare outfits (Saturday)','Plan work priorities','Review calendar and appointments','Plan workouts','Fun, especially outdoors','Thrifting or shopping','Sunday morning plans','Library'].map((label,i)=>({id:'reset-'+i,label,from:START})),
-  split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},season:{holiday:{...holidayDefault},conference:null,touch:{},takeaway:{},personal:{steps:[],logs:{},check:null}},rewards:{},claimed:{},resumes:{},timer:null,phaseNames:['','','','',''],quotes:[]};
+  split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},season:{holiday:{...holidayDefault},conference:null,touch:{},takeaway:{},personal:{steps:[],logs:{},check:null}},rewards:{},claimed:{},resumes:{},timer:null,schedules:defaultSchedules(),runs:{},liveClosed:''};
 }
 export function active(row,d){return row.from<=d&&(!row.until||d<row.until)}
 export function seasonMode(s,d){const within=r=>r&&d>=r.from&&d<=r.through;return within(s.season?.holiday)?'holiday':within(s.season?.conference)?'conference':'work';}
@@ -119,8 +123,16 @@ export function normalize(o){
   base.claimed=boolMap(o.claimed);
   base.resumes=dated(o.resumes,x=>x===true);
   base.timer=Number.isFinite(o.timer)?o.timer:null;
-  base.phaseNames=PHASES.map((_,i)=>cleanText(Array.isArray(o.phaseNames)?o.phaseNames[i]:'',60).trim());
-  base.quotes=(Array.isArray(o.quotes)?o.quotes:[]).filter(x=>typeof x==='string'&&x.trim()).slice(0,2).map(x=>cleanText(x,300).trim());
+  // Checklist rows planned for the retired later phases are dropped; current rows keep their history.
+  base.routines=base.routines.filter(r=>!(r.phase>0)).map(({phase,...r})=>r);
+  const item=x=>isObject(x)&&safeId(x.id)?{id:x.id,emoji:cleanText(x.emoji,16),time:cleanText(x.time,40),task:cleanText(x.task,180)}:null;
+  if(Array.isArray(o.schedules)){
+    let sc=list(o.schedules).filter(x=>isObject(x)&&safeId(x.id)&&['default','weekday','range'].includes(x.kind)).map(x=>({id:x.id,kind:x.kind,name:cleanText(x.name,60)||'Override',days:Number.isInteger(x.days)&&x.days>=0&&x.days<=127?x.days:127,from:isDate(x.from)?x.from:'',through:isDate(x.through)?x.through:'',fixed:x.fixed!==false,am:list(x.am).map(item).filter(t=>t&&t.task),pm:list(x.pm).map(item).filter(t=>t&&t.task)}));
+    const def=sc.find(x=>x.kind==='default')??defaultSchedules()[0];
+    base.schedules=[def,...sc.filter(x=>x.kind!=='default')];
+  }
+  base.runs=Object.fromEntries(Object.entries(isObject(o.runs)?o.runs:{}).filter(([k,v])=>isDate(k)&&isObject(v)).sort(([a],[b])=>a.localeCompare(b)).slice(-7).map(([k,v])=>[k,Object.fromEntries(['am','pm'].filter(w=>Number.isFinite(v[w])).map(w=>[w,v[w]]))]));
+  base.liveClosed=cleanText(o.liveClosed,40);
   return base;
 }
 export function backup(s,includePhoto=false){const data=JSON.parse(JSON.stringify(s)); if(!includePhoto)delete data.photo; return {format:'winter-arc-backup',version:1,data};}
@@ -129,4 +141,39 @@ export function recover(raw,previous){
   const next=normalize(raw.data);
   if(!Object.hasOwn(raw.data,'photo'))next.photo=previous.photo;
   return next;
+}
+
+// Routine schedules: a date range beats a weekday override, which beats the default. Earlier in the list wins.
+export const bit=d=>1<<weekday(d);
+export function scheduleFor(s,d){const b=bit(d);return s.schedules.find(x=>x.kind==='range'&&x.from&&x.through&&d>=x.from&&d<=x.through&&(x.days&b))??s.schedules.find(x=>x.kind==='weekday'&&(x.days&b))??s.schedules.find(x=>x.kind==='default');}
+// Reads "5am", "5:15 pm", "17:30" or a span like "5-5:15am". Minutes after midnight; ambiguous hours follow the previous item.
+export function parseClock(text,prev,fallback){
+  const m=[...String(text??'').matchAll(/(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a|p)?\b/gi)].slice(0,2);
+  if(!m.length)return null;
+  const parts=m.map(x=>({h:+x[1],min:+(x[2]||0),mer:x[3]?x[3][0].toLowerCase():''}));
+  if(parts[1]&&!parts[0].mer&&parts[1].mer)parts[0].mer=parts[1].mer;
+  const conv=(p,after)=>{
+    if(p.h>23||(p.mer&&(p.h<1||p.h>12)))return null;
+    const c=p.mer?[(p.h%12+(p.mer==='p'?12:0))*60+p.min]:(p.h>12||p.h===0)?[p.h*60+p.min]:[(p.h%12)*60+p.min,(p.h%12+12)*60+p.min];
+    if(after==null)return c.length>1&&fallback==='pm'?c[1]:c[0];
+    const ok=c.find(v=>v>=after);return ok??c[0]+1440;
+  };
+  const start=conv(parts[0],prev);if(start==null)return null;
+  return {start,end:parts[1]?conv(parts[1],start):null};
+}
+export function parseMinutes(text){
+  const t=String(text??'').toLowerCase();
+  const h=t.match(/(\d+(?:\.\d+)?)\s*h(?:ou)?r?s?(?![a-z])/), m=t.match(/(\d+)\s*m(?:in(?:ute)?s?)?(?![a-z])/);
+  let v=(h?parseFloat(h[1])*60:0)+(m?+m[1]:0);
+  if(!h&&!m){const n=t.match(/\d+/);v=n?+n[0]:0;}
+  return v>0?Math.min(Math.round(v),720):15;
+}
+export function fixedTimeline(items,which,base){
+  let prev=null;const out=[];
+  for(const it of items){const t=parseClock(it.time,prev,which);if(!t)continue;prev=t.start;out.push({...it,start:base+t.start*60000,hint:t.end!=null&&t.end>t.start?base+t.end*60000:null});}
+  out.forEach((x,i)=>{x.end=out[i+1]?out[i+1].start:(x.hint??x.start+30*60000);});
+  return out.filter(x=>x.end>x.start);
+}
+export function flexTimeline(items,startMs){
+  let t=startMs;return items.map(it=>{const start=t;t+=parseMinutes(it.time)*60000;return {...it,start,end:t};});
 }
