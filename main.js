@@ -90,18 +90,50 @@ function schedSummary(x){
 const rItem=it=>'<span class="r-emoji">'+H(it.emoji||'•')+'</span><span class="r-time">'+H(it.time)+'</span><span class="r-task">'+H(it.task)+'</span>';
 function routineCard(sc,w,d){
  const items=sc[w], started=state.runs[today()]?.[w];
- return '<section class="card routine-card routine-'+w+'"><div class="card-head"><h2>'+(w==='am'?'AM routine':'PM routine')+'</h2><div class="inline"><small>'+H(sc.name)+'</small>'+button('Edit','open-sched',sc.id)+'</div></div>'+
+ const done=!!state.routineDone[d]?.[w], name=w==='am'?'AM routine':'PM routine';
+ return '<section class="card routine-card routine-'+w+'"><div class="card-head"><h2>'+name+'</h2><div class="inline"><small>'+H(sc.name)+'</small>'+button('Edit','open-sched',sc.id)+
+ '<label class="check routine-check" title="Mark '+name+' complete"><input type="checkbox" data-check="routine" value="'+w+'" aria-label="'+name+' complete" '+(done?'checked':'')+(writable(d)?'':' disabled')+'></label></div></div>'+
  (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Tap Edit to add some.</p>')+
  (!sc.fixed&&items.length&&d===today()?button(started?'Restart live view':'Start live view','live-start',w):'')+'</section>';
 }
 // Today's and this week's (Monday onward) checklist completion.
+// Bonuses: extras that never count toward checklist or routine completion.
+const bonusManage='bonus:manage';
+const liveBonuses=()=>state.bonuses.filter(b=>!b.removed);
+function bonusForm(b){
+ return '<form class="configure" data-form="bonus-item" data-id="'+H(b?.id??'')+'">'+field('Bonus name','label',b?.label??'','maxlength="180" required autocomplete="off"')+
+ '<div class="inline wrap actions"><button class="primary">'+(b?'Save bonus':'Add bonus')+'</button>'+(b?button('Cancel','edit',bonusManage)+button('Remove bonus','remove-bonus',b.id):'')+'</div></form>';
+}
+function bonusCard(d){
+ const items=liveBonuses(), e=d===editDay()?edit:'', configuring=e===bonusManage||items.some(b=>b.id===e);
+ const done=items.filter(b=>state.bonusChecks[d]?.[b.id]).length;
+ const body=items.map(b=>configuring?sortable('bonuses',b.id,e===b.id?bonusForm(b):'<div class="between"><div>'+H(b.label)+'</div>'+button('Rename','edit',b.id)+'</div>'):
+  '<div class="task-line">'+check(b.label,'bonus',b.id,!!state.bonusChecks[d]?.[b.id])+'</div>').join('');
+ return '<section class="card list bonus-card"><div class="card-head"><h2>Bonuses</h2><div class="inline">'+(items.length?'<span class="counter">'+done+'</span>':'')+
+ (d===editDay()?button(configuring?'Done':'Edit list','edit',configuring?'':bonusManage):'')+'</div></div>'+
+ (configuring?(items.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'')+body+(e===bonusManage?bonusForm(null):button('Add a bonus','edit',bonusManage,'primary')):
+  !items.length?'<p class="muted">No bonuses yet. Tap Edit list to add some.</p>':'<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
+}
+function bonusProgress(){
+ const counts={};
+ for(const [d,map] of Object.entries(state.bonusChecks)){if(!M.inArc(d))continue;for(const id of Object.keys(map))counts[id]=(counts[id]||0)+1;}
+ const rows=state.bonuses.filter(b=>counts[b.id]>0).sort((a,b)=>counts[b.id]-counts[a.id]);
+ return '<section class="card"><h2>Bonuses</h2>'+(rows.length?'<ul class="stat-list">'+rows.map(b=>'<li><span>'+H(b.label)+'</span><strong>'+counts[b.id]+'×</strong></li>').join('')+'</ul>':'<p class="muted">Bonuses you complete will show here.</p>')+'</section>';
+}
+// Routines done on a day, out of 2 (AM and PM).
+const routinesDone=d=>['am','pm'].filter(w=>state.routineDone[d]?.[w]).length;
+function sumRange(from,to,fn){let a=0,b=0;for(let d=from;d<=to;d=M.add(d,1)){const [x,y]=fn(d);a+=x;b+=y;}return [a,b];}
+const routineTally=d=>[routinesDone(d),2];
+// Today's checklist % and routines out of 2, then the same for the week so far (Monday onward).
 function statsCard(now){
  if(now<M.START)return '<section class="card stats-card"><p class="muted">Your stats start '+H(M.showDate(M.START,{month:'long',day:'numeric'}))+'.</p></section>';
  const end=now>M.END?M.END:now, from=M.weekStart(end)<M.START?M.START:M.weekStart(end);
- const [a,b]=tally(end);
- const [c,e]=Array.from({length:M.difference(end,from)+1},(_,i)=>tally(M.add(from,i))).reduce(([x,y],[p,q])=>[x+p,y+q],[0,0]);
- const stat=(label,x,y)=>'<div class="stat"><strong>'+(y?M.percent(x,y)+'%':'—')+'</strong><small>'+label+' · '+x+' / '+y+'</small>'+bar(M.percent(x,y))+'</div>';
- return '<section class="card stats-card"><h2>Checklist completion</h2><div class="stats-grid">'+stat('Today',a,b)+stat('Week so far',c,e)+'</div></section>';
+ const [a,b]=tally(end), r=routinesDone(end);
+ const [c,e]=sumRange(from,end,tally), [f,g]=sumRange(from,end,routineTally);
+ return '<section class="card stats-card"><h2>Today</h2><div class="stats-grid">'+
+ '<div class="stat"><strong>'+(b?M.percent(a,b)+'%':'—')+'</strong><small>Checklist · '+a+' / '+b+'</small>'+bar(M.percent(a,b))+'</div>'+
+ '<div class="stat"><strong>'+r+' / 2</strong><small>Routines completed</small>'+bar(M.percent(r,2))+'</div></div>'+
+ '<p class="week-line">Week so far · checklist '+(e?M.percent(c,e)+'%':'—')+' · routines '+f+' / '+g+'</p></section>';
 }
 function todayView(){
  const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,d), run=currentRun(), home=M.setFrom(latest());
@@ -113,7 +145,7 @@ function todayView(){
  '<button type="button" class="quiet day-step" data-act="day-step" data-value="1" aria-label="Next day"'+(d>=M.END?' disabled':'')+'>&gt;</button></div>'+
  (tag?button('Back to today','day-home'):'')+'</header>'+
  (run&&state.liveClosed===run.key?'<div class="live-bar">'+button('Open live view','live-open','','primary')+'</div>':'')+
- checklistCard(d)+routineCard(sc,'am',d)+routineCard(sc,'pm',d)+
+ checklistCard(d)+routineCard(sc,'am',d)+routineCard(sc,'pm',d)+bonusCard(d)+
  statsCard(now);
 }
 const dayToggle=(days,prefix)=>'<div class="day-toggle">'+M.DAYS.map((a,i)=>'<label><input type="checkbox" name="'+prefix+i+'" '+(days&(1<<i)?'checked':'')+'><span>'+a.slice(0,2)+'</span></label>').join('')+'</div>';
@@ -188,6 +220,15 @@ function monthCard(d){
  return '<section class="card month-card"><div class="card-head"><h2>Month to date</h2><small>'+H(M.showDate(month,{month:'long',year:'numeric'}))+'</small></div><div class="month-metrics habit-metric">'+ring+'</div>'+
  (range.length?'<div class="month-grid">'+M.DAYS.map(a=>'<small>'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(M.weekday(range[0]))+days+'</div><small>Tap a date to review it on the Today tab.</small>':'<p>Completion appears here on '+H(M.showDate(M.START))+'.</p>')+'</section>';
 }
+function routineProgress(){
+ const now=latest();if(now<M.START)return '';
+ const month=now.slice(0,7)+'-01', mFrom=month<M.START?M.START:month;
+ const count=(from,w)=>{let n=0,t=0;for(let d=from;d<=now;d=M.add(d,1)){t++;if(state.routineDone[d]?.[w])n++;}return [n,t];};
+ const row=(label,[n,t])=>'<li><span>'+label+'</span><strong>'+n+' / '+t+(t?' · '+M.percent(n,t)+'%':'')+'</strong></li>';
+ const block=(title,from)=>{const am=count(from,'am'),pm=count(from,'pm'),all=[am[0]+pm[0],am[1]+pm[1]];
+  return '<h3>'+title+'</h3><ul class="stat-list">'+row('Both routines',all)+row('AM routine',am)+row('PM routine',pm)+'</ul>'+bar(M.percent(...all));};
+ return '<section class="card routine-progress"><h2>Routines</h2>'+block(M.showDate(month,{month:'long'})+' to date',mFrom)+block('90-day arc',M.START)+'</section>';
+}
 function progressView(){
  const n=M.arcDay(today());
  const sum=Array.from({length:n},(_,i)=>tally(M.add(M.START,i))).reduce(([a,b],[c,e])=>[a+c,b+e],[0,0]);
@@ -197,6 +238,7 @@ function progressView(){
   return '<div class="weekly-row"><div class="between"><span>Week '+(i+1)+' · '+H(M.showDate(from))+'</span><strong>'+(total?M.percent(done,total)+'%':'—')+'</strong></div>'+bar(M.percent(done,total))+'</div>';
  }).reverse().join('');
  return '<header class="page-head"><p class="eyebrow">'+H((M.showDate(M.START)+' – '+M.showDate(M.END)).toUpperCase())+'</p><h1>Progress</h1></header>'+monthCard(M.setFrom(latest()))+
+ routineProgress()+bonusProgress()+
  '<section class="card"><div class="between"><h2>90-day completion</h2><strong class="day-pct">'+(sum[1]?M.percent(...sum)+'%':'—')+'</strong></div><p>Checklist items checked out of the items on your list through today.</p>'+bar(M.percent(...sum))+'<small>Day '+n+' / 90 · '+sum[0]+' of '+sum[1]+' checked</small></section>'+
  '<section class="card"><h2>By week</h2>'+(weeks||'<p>Tracking starts '+H(M.showDate(M.START))+'.</p>')+'</section>';
 }
@@ -319,6 +361,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(act==='back')go(previous);
  else if(act==='edit'){edit=edit===value?'':value;render();}
  else if(act==='remove-check'){edit=view==='listset'?'':manage;if(change(s=>removeRow(s.routines,value)))flash('Item removed from your list.');}
+ else if(act==='remove-bonus'){edit=bonusManage;change(s=>{const b=s.bonuses.find(x=>x.id===value);if(!b)return;const used=Object.values(s.bonusChecks).some(m=>m[value]);if(used)b.removed=true;else s.bonuses=s.bonuses.filter(x=>x.id!==value);});flash('Bonus removed. Its past count stays in Progress.');}
  else if(act==='open-sched'){schedId=value;go('sched');}
  else if(act==='open-listset'){setId=value;go('listset');}
  else if(act==='add-listset'){
@@ -375,6 +418,11 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
   const x=state.schedules.find(y=>y.id===id);
   flash(x.kind==='range'&&!(x.from&&x.through)?'Saved. Add both dates so this override can apply.':x.kind!=='default'&&!x.days?'Saved. Choose at least one day so this override can apply.':'Saved.');
  }
+ else if(k==='bonus-item'){
+  const label=v('label').slice(0,180), id=f.dataset.id;if(!label)return;
+  edit=bonusManage;
+  if(change(s=>{if(id){const b=s.bonuses.find(x=>x.id===id&&!x.removed);if(b)b.label=label;}else s.bonuses.push({id:M.id(),label});}))document.querySelector('[data-form="bonus-item"] input')?.focus({preventScroll:true});
+ }
  else if(k==='listset-meta'){
   const id=f.dataset.id;change(s=>{const x=s.listSets.find(y=>y.id===id);if(x&&x.kind!=='default')applyOverride(x,data,v);});
   flash(overrideNote(state.listSets.find(y=>y.id===id)));
@@ -394,6 +442,16 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
 document.addEventListener('change',e=>{const x=e.target;
  if(x.id==='import'){const file=x.files[0];x.value='';restore(file);}
  else if(x.id==='photo'){const file=x.files[0];x.value='';choosePhoto(file);}
+ else if(x.dataset.check==='bonus'){
+  const d=chosen(), k=x.value;
+  if(!writable(d)||!liveBonuses().some(b=>b.id===k)){x.checked=!x.checked;return;}
+  change(s=>{s.bonusChecks[d]??={};if(x.checked)s.bonusChecks[d][k]=true;else{delete s.bonusChecks[d][k];if(!Object.keys(s.bonusChecks[d]).length)delete s.bonusChecks[d];}});
+ }
+ else if(x.dataset.check==='routine'){
+  const d=chosen(), w=x.value;
+  if(!writable(d)||!['am','pm'].includes(w)){x.checked=!x.checked;return;}
+  change(s=>{const r={...(s.routineDone[d]||{}),[w]:x.checked};if(r.am||r.pm)s.routineDone[d]=r;else delete s.routineDone[d];});
+ }
  else if(x.dataset.check==='daily'){
   const d=chosen(), k=x.value;
   if(!writable(d)||!checklist(state,d).some(r=>r.id===k)){x.checked=!x.checked;return;}
@@ -425,6 +483,7 @@ function listFor(s,group){
  if(group==='habits')return s.routines;
  if(group==='scheds')return s.schedules;
  if(group==='listsets')return s.listSets;
+ if(group==='bonuses')return s.bonuses;
  const [sid,w]=group.split(':'), x=s.schedules.find(y=>y.id===sid);
  return x&&['am','pm'].includes(w)?x[w]:null;
 }

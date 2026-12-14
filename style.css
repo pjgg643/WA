@@ -137,3 +137,6 @@ body.live-on{overflow:hidden}
 .slide-left{animation:slideL .22s ease}.slide-right{animation:slideR .22s ease}
 @keyframes slideL{from{opacity:.35;transform:translateX(24px)}to{opacity:1;transform:none}}
 @keyframes slideR{from{opacity:.35;transform:translateX(-24px)}to{opacity:1;transform:none}}
+.routine-check{border-top:0;min-height:36px;padding:0;margin-left:4px}
+.week-line{margin:12px 0 0;font-size:.84rem}
+.routine-progress h3{margin:14px 0 4px;color:var(--soft);font-size:.8rem;letter-spacing:.08em;text-transform:uppercase}
