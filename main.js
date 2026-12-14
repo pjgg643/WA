@@ -52,31 +52,32 @@ const editDay=()=>M.setFrom(today());
 const bar=p=>'<progress max="100" value="'+p+'" aria-label="Completion '+p+' percent">'+p+'%</progress>';
 const field=(label,name,value='',opts='')=>'<label class="field"><span>'+H(label)+'</span><input name="'+name+'" value="'+H(value)+'" '+opts+'></label>';
 const manage='checklist:manage';
-const checklist=(s,d)=>s.routines.filter(r=>r.group==='habits'&&M.active(r,d)&&(r.days&(1<<M.weekday(d))));
-const current=s=>s.routines.filter(r=>r.group==='habits'&&M.active(r,editDay()));
+const inSet=(r,id)=>r.group==='habits'&&(r.set||'default')===id;
+const checklist=(s,d)=>{const id=M.listSetFor(s,d).id;return s.routines.filter(r=>inSet(r,id)&&M.active(r,d)&&(r.days&(1<<M.weekday(d))));};
+const current=(s,id=M.listSetFor(s,editDay()).id)=>s.routines.filter(r=>inSet(r,id)&&M.active(r,editDay()));
 function tally(d){const rows=checklist(state,d);return [rows.filter(r=>state.checks[d]?.[r.id]).length,rows.length];}
 // Renaming an item that already has history ends the old row today and starts a new one, so past check-ins keep their label.
-function editRow(list,row,label,checks){
+function editRow(list,row,label,checks,set='default'){
  const now=editDay();
- if(!row){list.push({id:M.id(),label,group:'habits',time:'',days:127,timer:0,from:now});return;}
+ if(!row){list.push({id:M.id(),label,group:'habits',time:'',days:127,timer:0,set,from:now});return;}
  if(row.from>=now){row.label=label;return;}
- row.until=now;const fresh={id:M.id(),label,group:'habits',time:row.time,days:row.days,timer:0,from:now};
+ row.until=now;const fresh={id:M.id(),label,group:'habits',time:row.time,days:row.days,timer:0,...(row.set?{set:row.set}:{}),from:now};
  list.splice(list.indexOf(row)+1,0,fresh);
  if(checks[now]?.[row.id])checks[now][fresh.id]=true;
 }
 function removeRow(list,id){const i=list.findIndex(r=>r.id===id);if(i<0)return;const now=editDay();if(list[i].from>=now)list.splice(i,1);else list[i].until=now;}
-function itemForm(row){
- return '<form class="configure" data-form="check-item" data-id="'+H(row?.id??'')+'">'+field('Item name','label',row?.label??'','maxlength="180" required autocomplete="off"')+
- '<div class="inline wrap actions"><button class="primary">'+(row?'Save item':'Add item')+'</button>'+(row?button('Cancel','edit',manage)+button('Remove item','remove-check',row.id):'')+'</div></form>';
+function itemForm(row,set,cancel=manage){
+ return '<form class="configure" data-form="check-item" data-set="'+H(set)+'" data-id="'+H(row?.id??'')+'">'+field('Item name','label',row?.label??'','maxlength="180" required autocomplete="off"')+
+ '<div class="inline wrap actions"><button class="primary">'+(row?'Save item':'Add item')+'</button>'+(row?button('Cancel','edit',cancel)+button('Remove item','remove-check',row.id):'')+'</div></form>';
 }
 function checklistCard(d){
- const e=edit, rows=current(state), configuring=e===manage||rows.some(r=>r.id===e);
+ const e=edit, set=M.listSetFor(state,editDay()), rows=current(state,set.id), configuring=e===manage||rows.some(r=>r.id===e);
  const shown=configuring?rows:checklist(state,d), [n,total]=tally(d);
- const body=shown.map(r=>configuring?sortable('habits',r.id,e===r.id?itemForm(r):'<div class="between"><div>'+H(r.label)+'</div>'+button('Rename','edit',r.id)+'</div>'):
+ const body=shown.map(r=>configuring?sortable('habits',r.id,e===r.id?itemForm(r,set.id):'<div class="between"><div>'+H(r.label)+'</div>'+button('Rename','edit',r.id)+'</div>'):
   '<div class="task-line">'+check(r.label,'daily',r.id,!!state.checks[d]?.[r.id])+'</div>').join('');
- return '<section class="card list habit-card"><div class="card-head"><h2>Daily checklist</h2><div class="inline"><span class="counter">'+n+' / '+total+'</span>'+
+ return '<section class="card list habit-card"><div class="card-head"><h2>Daily checklist</h2><div class="inline">'+(set.kind==='default'?'':'<small>'+H(set.name)+'</small>')+'<span class="counter">'+n+' / '+total+'</span>'+
  button(configuring?'Done':'Edit list','edit',configuring?'':manage)+'</div></div>'+
- (configuring?(rows.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'')+body+(e===manage?itemForm(null):button('Add an item','edit',manage,'primary')):
+ (configuring?(rows.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'')+body+(e===manage?itemForm(null,set.id):button('Add an item','edit',manage,'primary')):
   !shown.length?'<p class="muted">No items yet. Tap Edit list to add some.</p>':'<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
 }
 
@@ -144,6 +145,31 @@ function schedView(){
  '<div class="inline wrap">'+button('Preview live view','preview-sched',x.id,'primary')+button('Back to settings','tab','settings')+(def?'':button('Delete this override','del-sched',x.id))+'</div>';
 }
 
+function setSummary(x){return x.kind==='default'?'When no override applies':x.kind==='weekday'?dayList(x.days):(x.from&&x.through?M.showDate(x.from)+' – '+M.showDate(x.through):'Dates not set')+(x.kind==='range'&&x.days!==127?' · '+dayList(x.days):'');}
+let setId='';
+function overrideFields(x){
+ return field('Override name','name',x.name,'maxlength="60" required')+
+ '<label class="field"><span>Applies to</span><select name="kind"><option value="weekday"'+(x.kind==='weekday'?' selected':'')+'>Every week on the days below</option><option value="range"'+(x.kind==='range'?' selected':'')+'>A date range (only the days below)</option></select></label>'+
+ '<div class="two"><label class="field"><span>From (date range)</span><input type="date" name="from" value="'+x.from+'"></label><label class="field"><span>Through (date range)</span><input type="date" name="through" value="'+x.through+'"></label></div>'+
+ '<fieldset><legend>Days</legend>'+dayToggle(x.days,'d')+'</fieldset>';
+}
+function applyOverride(x,data,v){
+ x.name=v('name').slice(0,60)||x.name;x.kind=v('kind')==='range'?'range':'weekday';x.days=readDays(data,'d');
+ const a=v('from'),b=v('through');x.from=M.isDate(a)?a:'';x.through=M.isDate(b)?b:'';if(x.from&&x.through&&x.from>x.through)[x.from,x.through]=[x.through,x.from];
+}
+const overrideNote=x=>x.kind==='range'&&!(x.from&&x.through)?'Saved. Add both dates so this override can apply.':x.kind!=='default'&&!x.days?'Saved. Choose at least one day so this override can apply.':'Saved.';
+function listSetView(){
+ const x=state.listSets.find(s=>s.id===setId);if(!x){view='settings';return settings();}
+ const def=x.kind==='default', rows=current(state,x.id), others=state.listSets.filter(s=>s.id!==x.id);
+ return '<p class="eyebrow">DAILY CHECKLIST</p><h1>'+H(x.name)+'</h1><p class="muted">'+H(setSummary(x))+'</p>'+
+ (def?'':'<section class="card"><form data-form="listset-meta" data-id="'+x.id+'">'+overrideFields(x)+'<button class="primary">Save override settings</button></form></section>')+
+ '<section class="card list habit-card"><div class="card-head"><h2>Items</h2><span class="counter">'+rows.length+'</span></div>'+
+ (rows.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'<p class="muted">No items yet.</p>')+
+ rows.map(r=>sortable('habits',r.id,edit===r.id?itemForm(r,x.id,''):'<div class="between"><div>'+H(r.label)+'</div>'+button('Rename','edit',r.id)+'</div>')).join('')+itemForm(null,x.id,'')+'</section>'+
+ (others.length?'<section class="card"><h2>Copy from another checklist</h2><form data-form="copy-list" data-id="'+x.id+'" class="inline wrap copy-row"><label class="field grow"><span>Replace these items with a copy of</span><select name="from">'+others.map(s=>'<option value="'+s.id+'">'+H(s.name)+'</option>').join('')+'</select></label><button class="quiet">Copy</button></form></section>':'')+
+ '<div class="inline wrap">'+button('Back to settings','tab','settings')+(def?'':button('Delete this override','del-listset',x.id))+'</div>';
+}
+
 // ---------- Progress ----------
 function monthCard(d){
  const month=d.slice(0,7)+'-01';
@@ -175,7 +201,11 @@ function progressView(){
 function settings(){
  const def=state.schedules.find(x=>x.kind==='default'), others=state.schedules.filter(x=>x.kind!=='default');
  const row=x=>'<div class="between"><div><strong>'+H(x.name)+'</strong><small>'+H(schedSummary(x))+'</small></div>'+button('Edit','open-sched',x.id)+'</div>';
+ const lrow=x=>'<div class="between"><div><strong>'+H(x.name)+'</strong><small>'+H(setSummary(x))+'</small></div>'+button('Edit','open-listset',x.id)+'</div>';
  return '<p class="eyebrow">DEVICE / DATA</p><h1>Settings</h1>'+
+ '<section class="card list"><h2>Daily checklists</h2><p>The default checklist shows unless an override matches the day. A date-range override beats a weekday override. If two of the same kind match, the higher one wins.</p>'+
+ '<div class="sched-row">'+lrow(state.listSets[0])+'</div>'+(state.listSets.length>1?'<p class="reorder-note">Drag ⠿ to reorder overrides.</p>':'')+state.listSets.slice(1).map(x=>sortable('listsets',x.id,lrow(x))).join('')+
+ '<div class="inline wrap actions">'+button('Add weekday override','add-listset','weekday')+button('Add date-range override','add-listset','range')+'</div></section>'+
  '<section class="card list"><h2>Routines</h2><p>The default routine runs unless an override matches the day. A date-range override beats a weekday override. If two of the same kind match, the higher one wins.</p>'+
  '<div class="sched-row">'+row(def)+'</div>'+(others.length?'<p class="reorder-note">Drag ⠿ to reorder overrides.</p>':'')+others.map(x=>sortable('scheds',x.id,row(x))).join('')+
  '<div class="inline wrap actions">'+button('Preview tomorrow’s live view','preview-tomorrow','','primary')+'</div><div class="inline wrap actions">'+button('Add weekday override','add-sched','weekday')+button('Add date-range override','add-sched','range')+'</div></section>'+
@@ -197,7 +227,7 @@ function render(){
  nav.hidden=false;
  nav.innerHTML=[['today','Today','◉'],['progress','Progress','↗']].map(([n,label,icon])=>'<button type="button" data-act="tab" data-value="'+n+'"'+(view===n?' aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join('');
  const banner=storageIssue?'<p class="warning" role="alert">'+H(storageIssue)+'</p>':'';
- screen.innerHTML=banner+(view==='settings'?settings():view==='sched'?schedView():view==='progress'?progressView():todayView());
+ screen.innerHTML=banner+(view==='settings'?settings():view==='sched'?schedView():view==='listset'?listSetView():view==='progress'?progressView():todayView());
 }
 
 // ---------- Live view ----------
@@ -281,11 +311,17 @@ function autoStart(){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const {act,value}=b.dataset;
  if(act==='home')go('today');
  else if(act==='tab'){if(['today','progress','settings'].includes(value))go(value);}
- else if(act==='settings'){if(!['settings','sched'].includes(view))previous=view;go('settings');}
+ else if(act==='settings'){if(!['settings','sched','listset'].includes(view))previous=view;go('settings');}
  else if(act==='back')go(previous);
  else if(act==='edit'){edit=edit===value?'':value;render();}
- else if(act==='remove-check'){edit=manage;if(change(s=>removeRow(s.routines,value)))flash('Item removed from your list.');}
+ else if(act==='remove-check'){edit=view==='listset'?'':manage;if(change(s=>removeRow(s.routines,value)))flash('Item removed from your list.');}
  else if(act==='open-sched'){schedId=value;go('sched');}
+ else if(act==='open-listset'){setId=value;go('listset');}
+ else if(act==='add-listset'){
+  const id=M.id(), range=value==='range';
+  if(change(s=>s.listSets.push({id,kind:range?'range':'weekday',name:range?'Date range':'Weekday override',days:range?127:0,from:range?editDay():'',through:''}),{paint:false})){setId=id;go('listset');}
+ }
+ else if(act==='del-listset'){if(confirm('Delete this checklist override? Days it covered will use another checklist, including past days.')&&change(s=>s.listSets=s.listSets.filter(x=>x.id!==value||x.kind==='default'),{paint:false}))go('settings');}
  else if(act==='add-sched'){
   const id=M.id(), range=value==='range';
   if(change(s=>s.schedules.push({id,kind:range?'range':'weekday',name:range?'Date range':'Weekday override',days:range?127:0,from:range?editDay():'',through:'',fixed:true,am:[],pm:[]}),{paint:false})){schedId=id;go('sched');}
@@ -306,9 +342,10 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
  const data=new FormData(f), k=f.dataset.form, v=n=>String(data.get(n)??'').trim();
  if(k==='check-item'){
   const label=v('label').slice(0,180), id=f.dataset.id;if(!label)return;
-  const row=id?current(state).find(r=>r.id===id):null;if(id&&!row)return;
-  edit=manage;
-  if(change(s=>editRow(s.routines,row?s.routines.find(r=>r.id===id):null,label,s.checks)))document.querySelector('[data-form="check-item"] input')?.focus({preventScroll:true});
+  const set=state.listSets.some(x=>x.id===f.dataset.set)?f.dataset.set:'default';
+  const row=id?current(state,set).find(r=>r.id===id):null;if(id&&!row)return;
+  edit=view==='listset'?'':manage;
+  if(change(s=>editRow(s.routines,row?s.routines.find(r=>r.id===id):null,label,s.checks,set)))document.querySelector('[data-form="check-item"] input')?.focus({preventScroll:true});
  }
  else if(k==='r-item'){
   const sid=f.dataset.sched, w=f.dataset.which, iid=f.dataset.id, task=v('task');
@@ -331,6 +368,16 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
     const a=v('from'),b=v('through');x.from=M.isDate(a)?a:'';x.through=M.isDate(b)?b:'';if(x.from&&x.through&&x.from>x.through)[x.from,x.through]=[x.through,x.from];}});
   const x=state.schedules.find(y=>y.id===id);
   flash(x.kind==='range'&&!(x.from&&x.through)?'Saved. Add both dates so this override can apply.':x.kind!=='default'&&!x.days?'Saved. Choose at least one day so this override can apply.':'Saved.');
+ }
+ else if(k==='listset-meta'){
+  const id=f.dataset.id;change(s=>{const x=s.listSets.find(y=>y.id===id);if(x&&x.kind!=='default')applyOverride(x,data,v);});
+  flash(overrideNote(state.listSets.find(y=>y.id===id)));
+ }
+ else if(k==='copy-list'){
+  const to=f.dataset.id, src=state.listSets.find(x=>x.id===v('from'));
+  if(!src||!confirm('Replace this checklist’s items with a copy of '+src.name+'?'))return;
+  const items=current(state,src.id);
+  if(change(s=>{for(const r of current(s,to))removeRow(s.routines,r.id);for(const r of items)s.routines.push({id:M.id(),label:r.label,group:'habits',time:'',days:r.days,timer:0,set:to,from:editDay()});}))flash('Copied.');
  }
  else if(k==='copy'){
   const to=f.dataset.id, src=state.schedules.find(x=>x.id===v('from'));
@@ -363,6 +410,7 @@ render();autoStart();tick();
 function listFor(s,group){
  if(group==='habits')return s.routines;
  if(group==='scheds')return s.schedules;
+ if(group==='listsets')return s.listSets;
  const [sid,w]=group.split(':'), x=s.schedules.find(y=>y.id===sid);
  return x&&['am','pm'].includes(w)?x[w]:null;
 }
