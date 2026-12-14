@@ -121,18 +121,20 @@ function bonusProgress(){
  return '<section class="card"><h2>Bonuses</h2>'+(rows.length?'<ul class="stat-list">'+rows.map(b=>'<li><span>'+H(b.label)+'</span><strong>'+counts[b.id]+'×</strong></li>').join('')+'</ul>':'<p class="muted">Bonuses you complete will show here.</p>')+'</section>';
 }
 // Routines done on a day, out of 2 (AM and PM).
-const routinesDone=d=>['am','pm'].filter(w=>state.routineDone[d]?.[w]).length;
+const routineOn=(d,w)=>!!(state.routineDays[w]&(1<<M.weekday(d)));
+const routinesOn=d=>['am','pm'].filter(w=>routineOn(d,w));
+const routinesDone=d=>routinesOn(d).filter(w=>state.routineDone[d]?.[w]).length;
 function sumRange(from,to,fn){let a=0,b=0;for(let d=from;d<=to;d=M.add(d,1)){const [x,y]=fn(d);a+=x;b+=y;}return [a,b];}
-const routineTally=d=>[routinesDone(d),2];
+const routineTally=d=>[routinesDone(d),routinesOn(d).length];
 // Today's checklist % and routines out of 2, then the same for the week so far (Monday onward).
 function statsCard(now){
  if(now<M.START)return '<section class="card stats-card"><p class="muted">Your stats start '+H(M.showDate(M.START,{month:'long',day:'numeric'}))+'.</p></section>';
  const end=now>M.END?M.END:now, from=M.weekStart(end)<M.START?M.START:M.weekStart(end);
- const [a,b]=tally(end), r=routinesDone(end);
+ const [a,b]=tally(end), r=routinesDone(end), rt=routinesOn(end).length;
  const [c,e]=sumRange(from,end,tally), [f,g]=sumRange(from,end,routineTally);
  return '<section class="card stats-card"><h2>Today</h2><div class="stats-grid">'+
  '<div class="stat"><strong>'+(b?M.percent(a,b)+'%':'—')+'</strong><small>Checklist · '+a+' / '+b+'</small>'+bar(M.percent(a,b))+'</div>'+
- '<div class="stat"><strong>'+r+' / 2</strong><small>Routines completed</small>'+bar(M.percent(r,2))+'</div></div>'+
+ '<div class="stat"><strong>'+r+' / '+rt+'</strong><small>Routines completed</small>'+bar(M.percent(r,rt))+'</div></div>'+
  '<p class="week-line">Week so far · checklist '+(e?M.percent(c,e)+'%':'—')+' · routines '+f+' / '+g+'</p></section>';
 }
 function todayView(){
@@ -145,7 +147,7 @@ function todayView(){
  '<button type="button" class="quiet day-step" data-act="day-step" data-value="1" aria-label="Next day"'+(d>=M.END?' disabled':'')+'>&gt;</button></div>'+
  (tag?button('Back to today','day-home'):'')+'</header>'+
  (run&&state.liveClosed===run.key?'<div class="live-bar">'+button('Open live view','live-open','','primary')+'</div>':'')+
- checklistCard(d)+routineCard(sc,'am',d)+routineCard(sc,'pm',d)+bonusCard(d)+
+ checklistCard(d)+(routineOn(d,'am')?routineCard(sc,'am',d):'')+(routineOn(d,'pm')?routineCard(sc,'pm',d):'')+bonusCard(d)+
  statsCard(now);
 }
 const dayToggle=(days,prefix)=>'<div class="day-toggle">'+M.DAYS.map((a,i)=>'<label><input type="checkbox" name="'+prefix+i+'" '+(days&(1<<i)?'checked':'')+'><span>'+a.slice(0,2)+'</span></label>').join('')+'</div>';
@@ -223,7 +225,7 @@ function monthCard(d){
 function routineProgress(){
  const now=latest();if(now<M.START)return '';
  const month=now.slice(0,7)+'-01', mFrom=month<M.START?M.START:month;
- const count=(from,w)=>{let n=0,t=0;for(let d=from;d<=now;d=M.add(d,1)){t++;if(state.routineDone[d]?.[w])n++;}return [n,t];};
+ const count=(from,w)=>{let n=0,t=0;for(let d=from;d<=now;d=M.add(d,1)){if(!routineOn(d,w))continue;t++;if(state.routineDone[d]?.[w])n++;}return [n,t];};
  const row=(label,[n,t])=>'<li><span>'+label+'</span><strong>'+n+' / '+t+(t?' · '+M.percent(n,t)+'%':'')+'</strong></li>';
  const block=(title,from)=>{const am=count(from,'am'),pm=count(from,'pm'),all=[am[0]+pm[0],am[1]+pm[1]];
   return '<h3>'+title+'</h3><ul class="stat-list">'+row('Both routines',all)+row('AM routine',am)+row('PM routine',pm)+'</ul>'+bar(M.percent(...all));};
@@ -254,7 +256,8 @@ function settings(){
  '<div class="inline wrap actions">'+button('Add weekday override','add-listset','weekday')+button('Add date-range override','add-listset','range')+'</div></section>'+
  '<section class="card list"><h2>Routines</h2><p>The default routine runs unless an override matches the day. A date-range override beats a weekday override. If two of the same kind match, the higher one wins.</p>'+
  '<div class="sched-row">'+row(def)+'</div>'+(others.length?'<p class="reorder-note">Drag ⠿ to reorder overrides.</p>':'')+others.map(x=>sortable('scheds',x.id,row(x))).join('')+
- '<div class="inline wrap actions">'+button('Preview tomorrow’s live view','preview-tomorrow','','primary')+'</div><div class="inline wrap actions">'+button('Add weekday override','add-sched','weekday')+button('Add date-range override','add-sched','range')+'</div></section>'+
+ '<div class="inline wrap actions">'+button('Preview tomorrow’s live view','preview-tomorrow','','primary')+'</div>'+
+ '<form data-form="routine-days" class="configure"><fieldset><legend>Days with an AM routine</legend>'+dayToggle(state.routineDays.am,'am')+'</fieldset><fieldset><legend>Days with a PM routine</legend>'+dayToggle(state.routineDays.pm,'pm')+'</fieldset><button class="quiet">Save routine days</button></form>'+'<div class="inline wrap actions">'+button('Add weekday override','add-sched','weekday')+button('Add date-range override','add-sched','range')+'</div></section>'+
  '<section class="card"><h2>Background photo</h2><p>Choose a photo from this device. It never leaves the app unless you include it in a backup.</p><label class="file">Choose a photo<input type="file" id="photo" accept="image/*"></label>'+(state.photo?button('Remove background photo','remove-photo'):'')+'</section>'+
  '<section class="card"><h2>Backups</h2><p>Your entries are stored in this browser on this device. Clearing site data, changing the site URL, or reinstalling can remove access to them. Keep a backup somewhere you control.</p>'+
  '<label class="check"><input id="photo-export" type="checkbox"><span>Include background photo</span></label>'+button('Export JSON','export','','primary')+
@@ -286,7 +289,9 @@ let shown=false, wake=null, liveKey='', preview=null;
 const tag=live.querySelector('.live-tag');
 function currentRun(now=Date.now()){
  const d=M.key(new Date(now)), sc=M.scheduleFor(state,d), mid=new Date(now);mid.setHours(0,0,0,0);
+
  for(const w of ['am','pm']){
+  if(!routineOn(d,w))continue;
   const st=state.runs[d]?.[w];
   const tl=sc.fixed?M.fixedTimeline(sc[w],w,mid.getTime()):st?M.flexTimeline(sc[w],st):[];
   if(!tl.length)continue;
@@ -349,7 +354,7 @@ function autoStart(){
  const d=today(), sc=M.scheduleFor(state,d);
  if(!sc||sc.fixed||currentRun())return;
  const r=state.runs[d]||{};
- const w=!r.am&&sc.am.length?'am':!r.pm&&sc.pm.length&&new Date().getHours()>=12?'pm':'';
+ const w=!r.am&&sc.am.length&&routineOn(d,'am')?'am':!r.pm&&sc.pm.length&&routineOn(d,'pm')&&new Date().getHours()>=12?'pm':'';
  if(w)startRun(w);
 }
 
@@ -418,6 +423,9 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
   const x=state.schedules.find(y=>y.id===id);
   flash(x.kind==='range'&&!(x.from&&x.through)?'Saved. Add both dates so this override can apply.':x.kind!=='default'&&!x.days?'Saved. Choose at least one day so this override can apply.':'Saved.');
  }
+ else if(k==='routine-days'){
+  if(change(s=>{s.routineDays={am:readDays(data,'am'),pm:readDays(data,'pm')};}))flash('Routine days saved.');
+ }
  else if(k==='bonus-item'){
   const label=v('label').slice(0,180), id=f.dataset.id;if(!label)return;
   edit=bonusManage;
@@ -449,7 +457,7 @@ document.addEventListener('change',e=>{const x=e.target;
  }
  else if(x.dataset.check==='routine'){
   const d=chosen(), w=x.value;
-  if(!writable(d)||!['am','pm'].includes(w)){x.checked=!x.checked;return;}
+  if(!writable(d)||!['am','pm'].includes(w)||!routineOn(d,w)){x.checked=!x.checked;return;}
   change(s=>{const r={...(s.routineDone[d]||{}),[w]:x.checked};if(r.am||r.pm)s.routineDone[d]=r;else delete s.routineDone[d];});
  }
  else if(x.dataset.check==='daily'){

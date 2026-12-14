@@ -44,7 +44,7 @@ export function defaults(){
   return {version:1,mountain:[],prep:[],prepDone:null,photo:null,stagePlans:{},
   routines:records([['FBYT & Pin during Freedom breaks only']],'habits'),
   reset:['Laundry and prepare clothes','Grocery delivery and food prep','Clean','Self-care','Prepare outfits (Saturday)','Plan work priorities','Review calendar and appointments','Plan workouts','Fun, especially outdoors','Thrifting or shopping','Sunday morning plans','Library'].map((label,i)=>({id:'reset-'+i,label,from:START})),
-  split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},season:{holiday:{...holidayDefault},conference:null,touch:{},takeaway:{},personal:{steps:[],logs:{},check:null}},rewards:{},claimed:{},resumes:{},timer:null,schedules:defaultSchedules(),listSets:[{id:'default',kind:'default',name:'Default',days:127,from:'',through:''}],runs:{},liveClosed:'',routineDone:{},bonuses:[],bonusChecks:{}};
+  split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},season:{holiday:{...holidayDefault},conference:null,touch:{},takeaway:{},personal:{steps:[],logs:{},check:null}},rewards:{},claimed:{},resumes:{},timer:null,schedules:defaultSchedules(),listSets:[{id:'default',kind:'default',name:'Default',days:127,from:'',through:''}],runs:{},liveClosed:'',routineDone:{},routineDays:{am:127,pm:79},bonuses:[],bonusChecks:{}};
 }
 export function active(row,d){return row.from<=d&&(!row.until||d<row.until)}
 export function seasonMode(s,d){const within=r=>r&&d>=r.from&&d<=r.through;return within(s.season?.holiday)?'holiday':within(s.season?.conference)?'conference':'work';}
@@ -139,6 +139,8 @@ export function normalize(o){
   base.liveClosed=cleanText(o.liveClosed,40);
   base.bonuses=rows(o.bonuses,x=>({id:x.id,label:x.label,...(x.removed===true?{removed:true}:{})}));
   base.bonusChecks=dated(o.bonusChecks,boolMap);
+  const rd=x=>Number.isInteger(x)&&x>=0&&x<=127;
+  if(isObject(o.routineDays))base.routineDays={am:rd(o.routineDays.am)?o.routineDays.am:127,pm:rd(o.routineDays.pm)?o.routineDays.pm:79};
   base.routineDone=Object.fromEntries(Object.entries(dated(o.routineDone,x=>({am:x?.am===true,pm:x?.pm===true}))).filter(([,x])=>x.am||x.pm));
   return base;
 }
