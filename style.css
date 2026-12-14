@@ -129,3 +129,4 @@ progress::-moz-progress-bar{background:var(--series,var(--accent))}
 .live-x{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;width:52px;height:52px;border:0;background:none;color:inherit;font-size:1.7rem}
 body.live-on{overflow:hidden}
 .live-tag{margin-top:2em;font-size:.72rem;letter-spacing:.2em;opacity:.6}
+.routine-am .card-head h2{color:#ffc548}.routine-pm .card-head h2{color:#3d5fe0}

@@ -127,7 +127,7 @@ export function normalize(o){
   base.routines=base.routines.filter(r=>!(r.phase>0)).map(({phase,...r})=>r);
   const item=x=>isObject(x)&&safeId(x.id)?{id:x.id,emoji:cleanText(x.emoji,16),time:cleanText(x.time,40),task:cleanText(x.task,180)}:null;
   if(Array.isArray(o.schedules)){
-    let sc=list(o.schedules).filter(x=>isObject(x)&&safeId(x.id)&&['default','weekday','range'].includes(x.kind)).map(x=>({id:x.id,kind:x.kind,name:cleanText(x.name,60)||'Override',days:Number.isInteger(x.days)&&x.days>=0&&x.days<=127?x.days:127,from:isDate(x.from)?x.from:'',through:isDate(x.through)?x.through:'',fixed:x.fixed!==false,am:list(x.am).map(item).filter(t=>t&&t.task),pm:list(x.pm).map(item).filter(t=>t&&t.task)}));
+    let sc=list(o.schedules).filter(x=>isObject(x)&&safeId(x.id)&&['default','weekday','range'].includes(x.kind)).map(x=>({id:x.id,kind:x.kind,name:cleanText(x.name,60)||'Override',days:Number.isInteger(x.days)&&x.days>=0&&x.days<=127?x.days:127,from:isDate(x.from)?x.from:'',through:isDate(x.through)?x.through:'',fixed:x.fixed!==false,done:{am:cleanText(x.done?.am,80),pm:cleanText(x.done?.pm,80)},am:list(x.am).map(item).filter(t=>t&&t.task),pm:list(x.pm).map(item).filter(t=>t&&t.task)}));
     const def=sc.find(x=>x.kind==='default')??defaultSchedules()[0];
     base.schedules=[def,...sc.filter(x=>x.kind!=='default')];
   }

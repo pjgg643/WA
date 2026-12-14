@@ -89,7 +89,7 @@ function schedSummary(x){
 const rItem=it=>'<span class="r-emoji">'+H(it.emoji||'•')+'</span><span class="r-time">'+H(it.time)+'</span><span class="r-task">'+H(it.task)+'</span>';
 function routineCard(sc,w){
  const items=sc[w], started=state.runs[today()]?.[w];
- return '<section class="card routine-card"><div class="card-head"><h2>'+(w==='am'?'AM routine':'PM routine')+'</h2><div class="inline"><small>'+H(sc.name)+'</small>'+button('Edit','open-sched',sc.id)+'</div></div>'+
+ return '<section class="card routine-card routine-'+w+'"><div class="card-head"><h2>'+(w==='am'?'AM routine':'PM routine')+'</h2><div class="inline"><small>'+H(sc.name)+'</small>'+button('Edit','open-sched',sc.id)+'</div></div>'+
  (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Tap Edit to add some.</p>')+
  (!sc.fixed&&items.length?button(started?'Restart live view':'Start live view','live-start',w):'')+'</section>';
 }
@@ -116,7 +116,8 @@ function routineEditor(x,w){
  return '<section class="card list"><div class="card-head"><h2>'+(w==='am'?'AM routine':'PM routine')+'</h2><span class="counter">'+items.length+'</span></div>'+
  (items.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'<p class="muted">No items yet.</p>')+
  items.map(it=>sortable(x.id+':'+w,it.id,edit===it.id?routineItemForm(x,w,it):'<div class="between"><div class="routine-item">'+rItem(it)+'</div>'+button('Edit','edit',it.id)+'</div>')).join('')+
- routineItemForm(x,w,null)+'</section>';
+ routineItemForm(x,w,null)+
+ '<form class="configure inline wrap copy-row" data-form="done-text" data-sched="'+x.id+'" data-which="'+w+'"><label class="field grow"><span>“Up next” text during the last item</span><input name="done" maxlength="80" value="'+H(x.done?.[w]??'')+'" placeholder="routine complete" autocomplete="off"></label><button class="quiet">Save</button></form></section>';
 }
 function schedView(){
  const x=state.schedules.find(s=>s.id===schedId);if(!x){view='settings';return settings();}
@@ -205,12 +206,13 @@ function currentRun(now=Date.now()){
   const tl=sc.fixed?M.fixedTimeline(sc[w],w,mid.getTime()):st?M.flexTimeline(sc[w],st):[];
   if(!tl.length)continue;
   const end=tl.at(-1).end;
-  if(now>=tl[0].start&&now<end)return {key:d+':'+w,tl,end,idx:tl.findLastIndex(x=>x.start<=now)};
+  if(now>=tl[0].start&&now<end)return {key:d+':'+w,tl,end,idx:tl.findLastIndex(x=>x.start<=now),done:sc.done?.[w]};
  }
  return null;
 }
 const pad=n=>String(n).padStart(2,'0');
-const countdown=ms=>{const s=Math.ceil(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+':'+pad(m):pad(m))+':'+pad(s%60);};
+// Hours and minutes, rounded up to the next whole minute.
+const countdown=ms=>{const m=Math.ceil(ms/60000);return pad(Math.floor(m/60))+':'+pad(m%60);};
 const clockLabel=ms=>new Date(ms).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
 // White until five minutes remain, then pale red deepening to bright red at 00:00.
 const redFor=rem=>{const t=Math.min(1,Math.max(0,1-rem/300000));return 'hsl(0,'+Math.round(45+55*t)+'%,'+Math.round(84-34*t)+'%)';};
@@ -224,7 +226,7 @@ function paintLive(run,now=Date.now()){
  if(!fg)fg=rem>300000?'#fff':redFor(rem);
  live.style.background=bg;live.style.color=fg;
  setText(L.emoji,it.emoji||'');setText(L.task,it.task);setText(L.clock,countdown(rem));
- setText(L.next,next?'Up next: '+clockLabel(next.start)+' · '+next.task:'Up next: routine complete');
+ setText(L.next,'Up next: '+(next?clockLabel(next.start)+' · '+next.task:(run.done||'routine complete')));
 }
 async function holdWake(){try{if(shown&&!wake&&'wakeLock' in navigator){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null;});}}catch{}}
 function showLive(){shown=true;live.hidden=false;document.body.classList.add('live-on');holdWake();}
@@ -234,7 +236,7 @@ function tick(){
   const now=preview.base+(Date.now()-preview.real)*10;
   if(now>=preview.end){stopPreview();return;}
   if(!shown)showLive();
-  paintLive({tl:preview.tl,end:preview.end,idx:preview.tl.findLastIndex(x=>x.start<=now)},now);return;
+  paintLive({tl:preview.tl,done:preview.done,end:preview.end,idx:preview.tl.findLastIndex(x=>x.start<=now)},now);return;
  }
  const run=currentRun(), closed=run&&state.liveClosed===run.key, k=run?run.key+(closed?':closed':''):'';
  if(k!==liveKey){liveKey=k;if(view==='today')render();}
@@ -253,7 +255,7 @@ function startPreview(sc,day){
  const tl=sc.fixed?M.fixedTimeline(sc[w],w,mid):M.flexTimeline(sc[w],mid+8*3600000);
  if(!tl.length){flash(sc.fixed&&sc[w].length?'Add times live view can read, like 5am, to preview.':'Add routine items to preview the live view.');return;}
  const change=tl[1]?tl[1].start:tl[0].end;
- preview={tl,end:tl.at(-1).end,real:Date.now(),base:Math.max(tl[0].start,change-320000)};
+ preview={tl,done:sc.done?.[w],end:tl.at(-1).end,real:Date.now(),base:Math.max(tl[0].start,change-320000)};
  tag.hidden=false;tick();
 }
 function stopPreview(){preview=null;tag.hidden=true;hideLive();liveKey='';tick();}
@@ -309,6 +311,10 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
    if(!iid)document.querySelector('form[data-form="r-item"][data-which="'+w+'"][data-id=""] input[name="emoji"]')?.focus({preventScroll:true});
   }
  }
+ else if(k==='done-text'){
+  const sid=f.dataset.sched, w=f.dataset.which;if(!['am','pm'].includes(w))return;
+  if(change(s=>{const x=s.schedules.find(y=>y.id===sid);if(x){x.done??={am:'',pm:''};x.done[w]=v('done').slice(0,80);}}))flash('Saved.');
+ }
  else if(k==='sched-meta'){
   const id=f.dataset.id;
   change(s=>{const x=s.schedules.find(y=>y.id===id);if(!x)return;x.fixed=!!data.get('fixed');
@@ -320,7 +326,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
  else if(k==='copy'){
   const to=f.dataset.id, src=state.schedules.find(x=>x.id===v('from'));
   if(!src||!confirm('Replace this routine’s AM and PM items with a copy of '+src.name+'?'))return;
-  if(change(s=>{const x=s.schedules.find(y=>y.id===to);for(const w of ['am','pm'])x[w]=src[w].map(i=>({...i,id:M.id()}));}))flash('Copied.');
+  if(change(s=>{const x=s.schedules.find(y=>y.id===to);for(const w of ['am','pm'])x[w]=src[w].map(i=>({...i,id:M.id()}));x.done={am:src.done?.am??'',pm:src.done?.pm??''};}))flash('Copied.');
  }
 });
 document.addEventListener('change',e=>{const x=e.target;
