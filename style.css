@@ -142,7 +142,7 @@ body.live-on{overflow:hidden}
 .routine-progress h3{margin:14px 0 4px;color:var(--soft);font-size:.8rem;letter-spacing:.08em;text-transform:uppercase}
 /* Today page card colors: thin border, title and checkboxes share each card's color. */
 .habit-card{--tone:var(--red)}.routine-am{--tone:#ffc548}.routine-pm{--tone:#3d5fe0}.bonus-card{--tone:#ff8fc8}
-.habit-card,.routine-am,.routine-pm,.bonus-card{border:.5px solid var(--tone)!important}
+.habit-card,.routine-am,.routine-pm,.bonus-card{border:.25px solid var(--tone)!important;border-color:color-mix(in srgb,var(--tone) 55%,transparent)!important}
 .bonus-card .card-head h2{color:var(--tone)}
 .habit-card .check input,.routine-card .check input,.bonus-card .check input{border-color:var(--tone)}
 .habit-card .check input:checked,.routine-card .check input:checked,.bonus-card .check input:checked{background:var(--tone);border-color:var(--tone)}
