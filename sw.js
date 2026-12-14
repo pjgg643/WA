@@ -1,9 +1,10 @@
 'use strict';
 const PREFIX='winter-arc-shell:';
-const CACHE=PREFIX+self.registration.scope+':v20-colors';
+const CACHE=PREFIX+self.registration.scope+':v22-autoupdate';
 const SHELL=['./','./index.html','./style.css','./main.js','./data.js','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-maskable.png'];
 const urls=new Set(SHELL.map(p=>new URL(p,self.registration.scope).href));
-self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL))));
+// A new version takes over as soon as it's downloaded; the page reloads once to use it.
+self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
  const own=PREFIX+self.registration.scope+':';
  await Promise.all((await caches.keys()).filter(k=>k.startsWith(own)&&k!==CACHE).map(k=>caches.delete(k)));

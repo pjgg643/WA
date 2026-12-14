@@ -130,3 +130,5 @@ progress::-moz-progress-bar{background:var(--series,var(--accent))}
 body.live-on{overflow:hidden}
 .live-tag{margin-top:2em;font-size:.72rem;letter-spacing:.2em;opacity:.6}
 .routine-am .card-head h2{color:#ffc548}.routine-pm .card-head h2{color:#3d5fe0}
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.stat strong{font-size:1.7rem;color:var(--ink);display:block}.stat small{display:block}
+.stats-card h2{font-size:1.15rem;margin-bottom:12px}

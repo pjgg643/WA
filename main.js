@@ -93,14 +93,23 @@ function routineCard(sc,w){
  (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Tap Edit to add some.</p>')+
  (!sc.fixed&&items.length?button(started?'Restart live view':'Start live view','live-start',w):'')+'</section>';
 }
+// Today's and this week's (Monday onward) checklist completion.
+function statsCard(now){
+ if(now<M.START)return '<section class="card stats-card"><p class="muted">Your stats start '+H(M.showDate(M.START,{month:'long',day:'numeric'}))+'.</p></section>';
+ const end=now>M.END?M.END:now, from=M.weekStart(end)<M.START?M.START:M.weekStart(end);
+ const [a,b]=tally(end);
+ const [c,e]=Array.from({length:M.difference(end,from)+1},(_,i)=>tally(M.add(from,i))).reduce(([x,y],[p,q])=>[x+p,y+q],[0,0]);
+ const stat=(label,x,y)=>'<div class="stat"><strong>'+(y?M.percent(x,y)+'%':'—')+'</strong><small>'+label+' · '+x+' / '+y+'</small>'+bar(M.percent(x,y))+'</div>';
+ return '<section class="card stats-card"><h2>Checklist completion</h2><div class="stats-grid">'+stat('Today',a,b)+stat('Week so far',c,e)+'</div></section>';
+}
 function todayView(){
  const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,now), run=currentRun();
  const [done,total]=tally(d);
- return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS DECEMBER 8')+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?M.percent(done,total)+'%':'—')+'</span></div>'+
+ return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS '+M.showDate(M.START,{month:'long',day:'numeric'}).toUpperCase())+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?M.percent(done,total)+'%':'—')+'</span></div>'+
  '<p class="muted">'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+(d!==M.setFrom(now)?' · reviewing a past day':'')+'</p></header>'+
  (run&&state.liveClosed===run.key?'<div class="live-bar">'+button('Open live view','live-open','','primary')+'</div>':'')+
  checklistCard(d)+routineCard(sc,'am')+routineCard(sc,'pm')+
- (now>=M.START?'<label class="date-field"><span>Review day</span><input type="date" data-field="date" min="'+M.START+'" max="'+M.setFrom(latest())+'" value="'+d+'"></label>':'');
+ statsCard(now);
 }
 const dayToggle=(days,prefix)=>'<div class="day-toggle">'+M.DAYS.map((a,i)=>'<label><input type="checkbox" name="'+prefix+i+'" '+(days&(1<<i)?'checked':'')+'><span>'+a.slice(0,2)+'</span></label>').join('')+'</div>';
 const readDays=(data,prefix)=>M.DAYS.reduce((t,_,i)=>data.get(prefix+i)?t|(1<<i):t,0);
@@ -147,7 +156,7 @@ function monthCard(d){
  const days=range.map(day=>{const [a,b]=tally(day);
   return '<button class="month-day" type="button" data-act="month-day" data-value="'+day+'" aria-label="'+H(M.showDate(day)+': '+(b?a+' of '+b+' checked':'nothing scheduled'))+'"><span>'+Number(day.slice(-2))+'</span>'+(b?'<progress class="green" max="100" value="'+M.percent(a,b)+'" aria-hidden="true"></progress>':'')+'</button>';}).join('');
  return '<section class="card month-card"><div class="card-head"><h2>Month to date</h2><small>'+H(M.showDate(month,{month:'long',year:'numeric'}))+'</small></div><div class="month-metrics habit-metric">'+ring+'</div>'+
- (range.length?'<div class="month-grid">'+M.DAYS.map(a=>'<small>'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(M.weekday(range[0]))+days+'</div><small>Tap a date to review it on the Today tab.</small>':'<p>Completion appears here on Dec 8.</p>')+'</section>';
+ (range.length?'<div class="month-grid">'+M.DAYS.map(a=>'<small>'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(M.weekday(range[0]))+days+'</div><small>Tap a date to review it on the Today tab.</small>':'<p>Completion appears here on '+H(M.showDate(M.START))+'.</p>')+'</section>';
 }
 function progressView(){
  const n=M.arcDay(today());
@@ -157,9 +166,9 @@ function progressView(){
   const [done,total]=Array.from({length:M.difference(to,from)+1},(_,j)=>tally(M.add(from,j))).reduce(([a,b],[c,e])=>[a+c,b+e],[0,0]);
   return '<div class="weekly-row"><div class="between"><span>Week '+(i+1)+' · '+H(M.showDate(from))+'</span><strong>'+(total?M.percent(done,total)+'%':'—')+'</strong></div>'+bar(M.percent(done,total))+'</div>';
  }).reverse().join('');
- return '<header class="page-head"><p class="eyebrow">DEC 8 – MAR 7</p><h1>Progress</h1></header>'+monthCard(M.setFrom(latest()))+
+ return '<header class="page-head"><p class="eyebrow">'+H((M.showDate(M.START)+' – '+M.showDate(M.END)).toUpperCase())+'</p><h1>Progress</h1></header>'+monthCard(M.setFrom(latest()))+
  '<section class="card"><div class="between"><h2>90-day completion</h2><strong class="day-pct">'+(sum[1]?M.percent(...sum)+'%':'—')+'</strong></div><p>Checklist items checked out of the items on your list through today.</p>'+bar(M.percent(...sum))+'<small>Day '+n+' / 90 · '+sum[0]+' of '+sum[1]+' checked</small></section>'+
- '<section class="card"><h2>By week</h2>'+(weeks||'<p>Tracking starts Dec 8.</p>')+'</section>';
+ '<section class="card"><h2>By week</h2>'+(weeks||'<p>Tracking starts '+H(M.showDate(M.START))+'.</p>')+'</section>';
 }
 
 // ---------- Settings ----------
@@ -343,7 +352,11 @@ document.addEventListener('change',e=>{const x=e.target;
 function timeTick(){const d=M.key();if(clockDate!==d){clockDate=d;render();}}
 setInterval(()=>{timeTick();tick();},250);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){timeTick();autoStart();tick();holdWake();}});
-if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol!=='file:'){
+ const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload();}});
+ navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
+}
 render();autoStart();tick();
 
 // ---------- Drag to reorder ----------

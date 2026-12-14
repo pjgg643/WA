@@ -1,6 +1,6 @@
 export const KEY='winter-arc.v1:'+new URL('./',import.meta.url).pathname;
-export const START='2026-12-08';
-export const END='2027-03-07';
+export const START='2026-12-14';
+export const END='2027-03-13';
 export const PREP='2026-12-07';
 export const holidayDefault={from:'2026-12-19',through:'2027-01-03'};
 export const DAY=86400000;
