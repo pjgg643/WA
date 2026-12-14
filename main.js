@@ -46,7 +46,7 @@ async function choosePhoto(file){
 // ---------- Dates and the daily checklist ----------
 const today=()=>M.key();
 const latest=()=>today()>M.END?M.END:today();
-const chosen=()=>M.inArc(selected)&&selected<=latest()?selected:M.setFrom(latest());
+const chosen=()=>M.inArc(selected)?selected:M.setFrom(latest());
 const writable=d=>M.isDate(d)&&M.inArc(d)&&d<=today();
 const editDay=()=>M.setFrom(today());
 const bar=p=>'<progress max="100" value="'+p+'" aria-label="Completion '+p+' percent">'+p+'%</progress>';
@@ -71,12 +71,12 @@ function itemForm(row,set,cancel=manage){
  '<div class="inline wrap actions"><button class="primary">'+(row?'Save item':'Add item')+'</button>'+(row?button('Cancel','edit',cancel)+button('Remove item','remove-check',row.id):'')+'</div></form>';
 }
 function checklistCard(d){
- const e=edit, set=M.listSetFor(state,editDay()), rows=current(state,set.id), configuring=e===manage||rows.some(r=>r.id===e);
+ const e=d===editDay()?edit:'', set=M.listSetFor(state,d===editDay()?editDay():d), rows=current(state,set.id), configuring=e===manage||rows.some(r=>r.id===e);
  const shown=configuring?rows:checklist(state,d), [n,total]=tally(d);
  const body=shown.map(r=>configuring?sortable('habits',r.id,e===r.id?itemForm(r,set.id):'<div class="between"><div>'+H(r.label)+'</div>'+button('Rename','edit',r.id)+'</div>'):
   '<div class="task-line">'+check(r.label,'daily',r.id,!!state.checks[d]?.[r.id])+'</div>').join('');
  return '<section class="card list habit-card"><div class="card-head"><h2>Daily checklist</h2><div class="inline">'+(set.kind==='default'?'':'<small>'+H(set.name)+'</small>')+'<span class="counter">'+n+' / '+total+'</span>'+
- button(configuring?'Done':'Edit list','edit',configuring?'':manage)+'</div></div>'+
+ (d===editDay()?button(configuring?'Done':'Edit list','edit',configuring?'':manage):'')+'</div></div>'+
  (configuring?(rows.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'')+body+(e===manage?itemForm(null,set.id):button('Add an item','edit',manage,'primary')):
   !shown.length?'<p class="muted">No items yet. Tap Edit list to add some.</p>':'<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
 }
@@ -88,11 +88,11 @@ function schedSummary(x){
  return when+' · '+(x.fixed?'set times':'times not fixed');
 }
 const rItem=it=>'<span class="r-emoji">'+H(it.emoji||'•')+'</span><span class="r-time">'+H(it.time)+'</span><span class="r-task">'+H(it.task)+'</span>';
-function routineCard(sc,w){
+function routineCard(sc,w,d){
  const items=sc[w], started=state.runs[today()]?.[w];
  return '<section class="card routine-card routine-'+w+'"><div class="card-head"><h2>'+(w==='am'?'AM routine':'PM routine')+'</h2><div class="inline"><small>'+H(sc.name)+'</small>'+button('Edit','open-sched',sc.id)+'</div></div>'+
  (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Tap Edit to add some.</p>')+
- (!sc.fixed&&items.length?button(started?'Restart live view':'Start live view','live-start',w):'')+'</section>';
+ (!sc.fixed&&items.length&&d===today()?button(started?'Restart live view':'Start live view','live-start',w):'')+'</section>';
 }
 // Today's and this week's (Monday onward) checklist completion.
 function statsCard(now){
@@ -104,12 +104,16 @@ function statsCard(now){
  return '<section class="card stats-card"><h2>Checklist completion</h2><div class="stats-grid">'+stat('Today',a,b)+stat('Week so far',c,e)+'</div></section>';
 }
 function todayView(){
- const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,now), run=currentRun();
+ const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,d), run=currentRun(), home=M.setFrom(latest());
+ const tag=d<home?'Past day':d>home?'Upcoming':'';
  const [done,total]=tally(d);
  return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS '+M.showDate(M.START,{month:'long',day:'numeric'}).toUpperCase())+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?M.percent(done,total)+'%':'—')+'</span></div>'+
- '<p class="muted">'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+(d!==M.setFrom(now)?' · reviewing a past day':'')+'</p></header>'+
+ '<div class="day-nav"><button type="button" class="quiet day-step" data-act="day-step" data-value="-1" aria-label="Previous day"'+(d<=M.START?' disabled':'')+'>‹</button>'+
+ '<p class="muted">'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+(tag?' · '+tag:'')+'</p>'+
+ '<button type="button" class="quiet day-step" data-act="day-step" data-value="1" aria-label="Next day"'+(d>=M.END?' disabled':'')+'>›</button></div>'+
+ (tag?button('Back to today','day-home'):'')+'</header>'+
  (run&&state.liveClosed===run.key?'<div class="live-bar">'+button('Open live view','live-open','','primary')+'</div>':'')+
- checklistCard(d)+routineCard(sc,'am')+routineCard(sc,'pm')+
+ checklistCard(d)+routineCard(sc,'am',d)+routineCard(sc,'pm',d)+
  statsCard(now);
 }
 const dayToggle=(days,prefix)=>'<div class="day-toggle">'+M.DAYS.map((a,i)=>'<label><input type="checkbox" name="'+prefix+i+'" '+(days&(1<<i)?'checked':'')+'><span>'+a.slice(0,2)+'</span></label>').join('')+'</div>';
@@ -331,6 +335,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(act==='remove-photo')change(s=>s.photo=null);
  else if(act==='export')download();
  else if(act==='month-day'&&writable(value)){selected=value;go('today');}
+ else if(act==='day-step')stepDay(Number(value));
+ else if(act==='day-home'){selected='';edit='';render();}
  else if(act==='live-close'&&preview)stopPreview();
  else if(act==='preview-tomorrow'){const d=M.add(today(),1);startPreview(M.scheduleFor(state,d),d);}
  else if(act==='preview-sched'){const x=state.schedules.find(y=>y.id===value);if(x)startPreview(x,today());}
@@ -405,6 +411,25 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
 }
 render();autoStart();tick();
+
+// ---------- Swipe between days ----------
+function stepDay(n){
+ const next=M.add(chosen(),n);
+ if(!M.inArc(next))return;
+ selected=next;edit='';render();
+ screen.classList.remove('slide-left','slide-right');void screen.offsetWidth;screen.classList.add(n>0?'slide-left':'slide-right');
+}
+let swipe=null;
+screen.addEventListener('touchstart',e=>{
+ if(view!=='today'||shown||e.touches.length!==1||e.target.closest('input,select,textarea,[data-grip],.sort-row'))return;
+ swipe={x:e.touches[0].clientX,y:e.touches[0].clientY};
+},{passive:true});
+screen.addEventListener('touchend',e=>{
+ if(!swipe)return;
+ const t=e.changedTouches[0], dx=t.clientX-swipe.x, dy=t.clientY-swipe.y;swipe=null;
+ if(Math.abs(dx)>60&&Math.abs(dy)<Math.abs(dx)*0.6)stepDay(dx<0?1:-1);
+},{passive:true});
+screen.addEventListener('touchcancel',()=>{swipe=null;});
 
 // ---------- Drag to reorder ----------
 function listFor(s,group){
