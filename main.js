@@ -108,9 +108,9 @@ function todayView(){
  const tag=d<home?'Past day':d>home?'Upcoming':'';
  const [done,total]=tally(d);
  return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS '+M.showDate(M.START,{month:'long',day:'numeric'}).toUpperCase())+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?M.percent(done,total)+'%':'—')+'</span></div>'+
- '<div class="day-nav"><button type="button" class="quiet day-step" data-act="day-step" data-value="-1" aria-label="Previous day"'+(d<=M.START?' disabled':'')+'>‹</button>'+
+ '<div class="day-nav"><button type="button" class="quiet day-step" data-act="day-step" data-value="-1" aria-label="Previous day"'+(d<=M.START?' disabled':'')+'>&lt;</button>'+
  '<p class="muted">'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+(tag?' · '+tag:'')+'</p>'+
- '<button type="button" class="quiet day-step" data-act="day-step" data-value="1" aria-label="Next day"'+(d>=M.END?' disabled':'')+'>›</button></div>'+
+ '<button type="button" class="quiet day-step" data-act="day-step" data-value="1" aria-label="Next day"'+(d>=M.END?' disabled':'')+'>&gt;</button></div>'+
  (tag?button('Back to today','day-home'):'')+'</header>'+
  (run&&state.liveClosed===run.key?'<div class="live-bar">'+button('Open live view','live-open','','primary')+'</div>':'')+
  checklistCard(d)+routineCard(sc,'am',d)+routineCard(sc,'pm',d)+
@@ -412,24 +412,13 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
 }
 render();autoStart();tick();
 
-// ---------- Swipe between days ----------
+// ---------- Step between days ----------
 function stepDay(n){
  const next=M.add(chosen(),n);
  if(!M.inArc(next))return;
  selected=next;edit='';render();
  screen.classList.remove('slide-left','slide-right');void screen.offsetWidth;screen.classList.add(n>0?'slide-left':'slide-right');
 }
-let swipe=null;
-screen.addEventListener('touchstart',e=>{
- if(view!=='today'||shown||e.touches.length!==1||e.target.closest('input,select,textarea,[data-grip],.sort-row'))return;
- swipe={x:e.touches[0].clientX,y:e.touches[0].clientY};
-},{passive:true});
-screen.addEventListener('touchend',e=>{
- if(!swipe)return;
- const t=e.changedTouches[0], dx=t.clientX-swipe.x, dy=t.clientY-swipe.y;swipe=null;
- if(Math.abs(dx)>60&&Math.abs(dy)<Math.abs(dx)*0.6)stepDay(dx<0?1:-1);
-},{passive:true});
-screen.addEventListener('touchcancel',()=>{swipe=null;});
 
 // ---------- Drag to reorder ----------
 function listFor(s,group){

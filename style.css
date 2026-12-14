@@ -133,7 +133,7 @@ body.live-on{overflow:hidden}
 .stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.stat strong{font-size:1.7rem;color:var(--ink);display:block}.stat small{display:block}
 .stats-card h2{font-size:1.15rem;margin-bottom:12px}
 .day-nav{display:flex;align-items:center;justify-content:space-between;gap:8px}.day-nav p{margin:0;text-align:center;flex:1}
-.day-step{font-size:1.6rem;line-height:1;min-width:44px;padding:4px 10px}
+.day-step{font-size:.9rem;line-height:1;min-width:36px;min-height:36px;padding:2px 8px;color:var(--soft)}
 .slide-left{animation:slideL .22s ease}.slide-right{animation:slideR .22s ease}
 @keyframes slideL{from{opacity:.35;transform:translateX(24px)}to{opacity:1;transform:none}}
 @keyframes slideR{from{opacity:.35;transform:translateX(-24px)}to{opacity:1;transform:none}}
