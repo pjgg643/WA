@@ -140,3 +140,11 @@ body.live-on{overflow:hidden}
 .routine-check{border-top:0;min-height:36px;padding:0;margin-left:4px}
 .week-line{margin:12px 0 0;font-size:.84rem}
 .routine-progress h3{margin:14px 0 4px;color:var(--soft);font-size:.8rem;letter-spacing:.08em;text-transform:uppercase}
+/* Today page card colors: thin border, title and checkboxes share each card's color. */
+.habit-card{--tone:var(--red)}.routine-am{--tone:#ffc548}.routine-pm{--tone:#3d5fe0}.bonus-card{--tone:#ff8fc8}
+.habit-card,.routine-am,.routine-pm,.bonus-card{border:1px solid var(--tone)!important}
+.bonus-card .card-head h2{color:var(--tone)}
+.habit-card .check input,.routine-card .check input,.bonus-card .check input{border-color:var(--tone)}
+.habit-card .check input:checked,.routine-card .check input:checked,.bonus-card .check input:checked{background:var(--tone);border-color:var(--tone)}
+.routine-pm .check input:checked:after{color:#fff}
+.live-bar .primary{background:linear-gradient(140deg,#202023f5,#121215ef);color:#fff;border:1px solid #ffffff26;border-radius:21px;font-weight:600;min-height:52px}

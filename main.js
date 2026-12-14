@@ -76,7 +76,7 @@ function checklistCard(d){
  const body=shown.map(r=>configuring?sortable('habits',r.id,e===r.id?itemForm(r,set.id):'<div class="between"><div>'+H(r.label)+'</div>'+button('Rename','edit',r.id)+'</div>'):
   '<div class="task-line">'+check(r.label,'daily',r.id,!!state.checks[d]?.[r.id])+'</div>').join('');
  return '<section class="card list habit-card"><div class="card-head"><h2>Daily checklist</h2><div class="inline">'+(set.kind==='default'?'':'<small>'+H(set.name)+'</small>')+'<span class="counter">'+n+' / '+total+'</span>'+
- (d===editDay()?button(configuring?'Done':'Edit list','edit',configuring?'':manage):'')+'</div></div>'+
+ (configuring?button('Done','edit',''):'')+'</div></div>'+
  (configuring?(rows.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'')+body+(e===manage?itemForm(null,set.id):button('Add an item','edit',manage,'primary')):
   !shown.length?'<p class="muted">No items yet. Tap Edit list to add some.</p>':'<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
 }
@@ -91,7 +91,7 @@ const rItem=it=>'<span class="r-emoji">'+H(it.emoji||'•')+'</span><span class=
 function routineCard(sc,w,d){
  const items=sc[w], started=state.runs[today()]?.[w];
  const done=!!state.routineDone[d]?.[w], name=w==='am'?'AM routine':'PM routine';
- return '<section class="card routine-card routine-'+w+'"><div class="card-head"><h2>'+name+'</h2><div class="inline"><small>'+H(sc.name)+'</small>'+button('Edit','open-sched',sc.id)+
+ return '<section class="card routine-card routine-'+w+'"><div class="card-head"><h2>'+name+'</h2><div class="inline"><small>'+H(sc.name)+'</small>'+
  '<label class="check routine-check" title="Mark '+name+' complete"><input type="checkbox" data-check="routine" value="'+w+'" aria-label="'+name+' complete" '+(done?'checked':'')+(writable(d)?'':' disabled')+'></label></div></div>'+
  (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Tap Edit to add some.</p>')+
  (!sc.fixed&&items.length&&d===today()?button(started?'Restart live view':'Start live view','live-start',w):'')+'</section>';
@@ -128,7 +128,7 @@ function sumRange(from,to,fn){let a=0,b=0;for(let d=from;d<=to;d=M.add(d,1)){con
 const routineTally=d=>[routinesDone(d),routinesOn(d).length];
 // Today's checklist % and routines out of 2, then the same for the week so far (Monday onward).
 function statsCard(now){
- if(now<M.START)return '<section class="card stats-card"><p class="muted">Your stats start '+H(M.showDate(M.START,{month:'long',day:'numeric'}))+'.</p></section>';
+ if(now<M.START)return '<section class="card stats-card"><h2>Today</h2><p>'+(M.add(now,1)===M.START?'Arc starts tomorrow.':'Arc starts '+H(M.showDate(M.START,{month:'long',day:'numeric'}))+'.')+'</p></section>';
  const end=now>M.END?M.END:now, from=M.weekStart(end)<M.START?M.START:M.weekStart(end);
  const [a,b]=tally(end), r=routinesDone(end), rt=routinesOn(end).length;
  const [c,e]=sumRange(from,end,tally), [f,g]=sumRange(from,end,routineTally);
@@ -139,13 +139,13 @@ function statsCard(now){
 }
 function todayView(){
  const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,d), run=currentRun(), home=M.setFrom(latest());
- const tag=d<home?'Past day':d>home?'Upcoming':'';
+ const tag=d<now?'Past day':d>now?'Upcoming':'';
  const [done,total]=tally(d);
  return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS '+M.showDate(M.START,{month:'long',day:'numeric'}).toUpperCase())+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?M.percent(done,total)+'%':'—')+'</span></div>'+
  '<div class="day-nav"><button type="button" class="quiet day-step" data-act="day-step" data-value="-1" aria-label="Previous day"'+(d<=M.START?' disabled':'')+'>&lt;</button>'+
  '<p class="muted">'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+(tag?' · '+tag:'')+'</p>'+
  '<button type="button" class="quiet day-step" data-act="day-step" data-value="1" aria-label="Next day"'+(d>=M.END?' disabled':'')+'>&gt;</button></div>'+
- (tag?button('Back to today','day-home'):'')+'</header>'+
+ (tag&&selected?button('Back to today','day-home'):'')+'</header>'+
  (run&&state.liveClosed===run.key?'<div class="live-bar">'+button('Open live view','live-open','','primary')+'</div>':'')+
  checklistCard(d)+(routineOn(d,'am')?routineCard(sc,'am',d):'')+(routineOn(d,'pm')?routineCard(sc,'pm',d):'')+bonusCard(d)+
  statsCard(now);
@@ -289,6 +289,7 @@ let shown=false, wake=null, liveKey='', preview=null;
 const tag=live.querySelector('.live-tag');
 function currentRun(now=Date.now()){
  const d=M.key(new Date(now)), sc=M.scheduleFor(state,d), mid=new Date(now);mid.setHours(0,0,0,0);
+ if(d<M.START)return null;
 
  for(const w of ['am','pm']){
   if(!routineOn(d,w))continue;
