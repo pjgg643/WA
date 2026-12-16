@@ -43,7 +43,7 @@ async function choosePhoto(file){
  }catch{flash('Couldn’t open that photo. Try a JPEG or PNG.');}finally{URL.revokeObjectURL(url);}
 }
 
-// ---------- Dates and the daily checklist ----------
+// ---------- Dates and completion ----------
 const today=()=>M.key();
 const latest=()=>today()>M.END?M.END:today();
 const chosen=()=>M.inArc(selected)?selected:M.setFrom(latest());
@@ -51,53 +51,43 @@ const writable=d=>M.isDate(d)&&M.inArc(d)&&d<=today();
 const editDay=()=>M.setFrom(today());
 const bar=p=>'<progress max="100" value="'+p+'" aria-label="Completion '+p+' percent">'+p+'%</progress>';
 const field=(label,name,value='',opts='')=>'<label class="field"><span>'+H(label)+'</span><input name="'+name+'" value="'+H(value)+'" '+opts+'></label>';
-const manage='checklist:manage';
-const inSet=(r,id)=>r.group==='habits'&&(r.set||'default')===id;
-const checklist=(s,d)=>{const id=M.listSetFor(s,d).id;return s.routines.filter(r=>inSet(r,id)&&M.active(r,d)&&(r.days&(1<<M.weekday(d))));};
-const current=(s,id=M.listSetFor(s,editDay()).id)=>s.routines.filter(r=>inSet(r,id)&&M.active(r,editDay()));
-function tally(d){const rows=checklist(state,d);return [rows.filter(r=>state.checks[d]?.[r.id]).length,rows.length];}
-// Renaming an item that already has history ends the old row today and starts a new one, so past check-ins keep their label.
-function editRow(list,row,label,checks,set='default'){
- const now=editDay();
- if(!row){list.push({id:M.id(),label,group:'habits',time:'',days:127,timer:0,set,from:now});return;}
- if(row.from>=now){row.label=label;return;}
- row.until=now;const fresh={id:M.id(),label,group:'habits',time:row.time,days:row.days,timer:0,...(row.set?{set:row.set}:{}),from:now};
- list.splice(list.indexOf(row)+1,0,fresh);
- if(checks[now]?.[row.id])checks[now][fresh.id]=true;
-}
-function removeRow(list,id){const i=list.findIndex(r=>r.id===id);if(i<0)return;const now=editDay();if(list[i].from>=now)list.splice(i,1);else list[i].until=now;}
-function itemForm(row,set,cancel=manage){
- return '<form class="configure" data-form="check-item" data-set="'+H(set)+'" data-id="'+H(row?.id??'')+'">'+field('Item name','label',row?.label??'','maxlength="180" required autocomplete="off"')+
- '<div class="inline wrap actions"><button class="primary">'+(row?'Save item':'Add item')+'</button>'+(row?button('Cancel','edit',cancel)+button('Remove item','remove-check',row.id):'')+'</div></form>';
-}
-function checklistCard(d){
- const e=d===editDay()?edit:'', set=M.listSetFor(state,d===editDay()?editDay():d), rows=current(state,set.id), configuring=e===manage||rows.some(r=>r.id===e);
- const shown=configuring?rows:checklist(state,d), [n,total]=tally(d);
- const body=shown.map(r=>configuring?sortable('habits',r.id,e===r.id?itemForm(r,set.id):'<div class="between"><div>'+H(r.label)+'</div>'+button('Rename','edit',r.id)+'</div>'):
-  '<div class="task-line">'+check(r.label,'daily',r.id,!!state.checks[d]?.[r.id])+'</div>').join('');
- return '<section class="card list habit-card"><div class="card-head"><h2>Daily checklist</h2><div class="inline">'+(set.kind==='default'?'':'<small>'+H(set.name)+'</small>')+'<span class="counter">'+n+' / '+total+'</span>'+
- (configuring?button('Done','edit',''):'')+'</div></div>'+
- (configuring?(rows.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'')+body+(e===manage?itemForm(null,set.id):button('Add an item','edit',manage,'primary')):
-  !shown.length?'<p class="muted">No items yet. Tap Edit list to add some.</p>':'<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
-}
+const metricLabels={am:'AM routine',pm:'PM routine',office:'Office / clock-out time'};
+const mode=(sc,w)=>typeof sc.fixed?.[w]==='boolean'?sc.fixed[w]:sc.fixed!==false;
+const scheduledStart=(sc,w)=>sc.start?.[w]||(w==='am'?'05:00':'17:00');
+const plannedItems=(sc,w,d)=>w==='pm'&&sc.pm.length&&state.pmFirst[d]?[{...sc.pm[0],...state.pmFirst[d]},...sc.pm.slice(1)]:sc[w];
+const tracking=d=>M.inArc(d)&&d>=M.TRACK_START;
+const testing=d=>M.inArc(d)&&d<M.TRACK_START;
+const officeOn=d=>M.weekday(d)<5;
+const metricOn=(d,w)=>tracking(d)&&(w==='office'?officeOn(d):routineOn(d,w));
+const metricDone=(d,w)=>metricOn(d,w)&&!!(w==='office'?state.officeDone[d]:state.routineDone[d]?.[w]);
+const metrics=Object.keys(metricLabels);
+const tally=d=>[metrics.filter(w=>metricDone(d,w)).length,metrics.filter(w=>metricOn(d,w)).length];
+const pmEditable=d=>d===today()&&M.inArc(d)&&[0,3].includes(M.weekday(d))&&routineOn(d,'pm');
 
 // ---------- Routines ----------
 const dayList=days=>days===127?'Every day':M.DAYS.filter((_,i)=>days&(1<<i)).join(', ')||'No days chosen';
 function schedSummary(x){
  const when=x.kind==='default'?'When no override applies':x.kind==='weekday'?dayList(x.days):(x.from&&x.through?M.showDate(x.from)+' – '+M.showDate(x.through):'Dates not set')+(x.kind==='range'&&x.days!==127?' · '+dayList(x.days):'');
- return when+' · '+(x.fixed?'set times':'times not fixed');
+ return when+' · AM '+(mode(x,'am')?'clock times':'by the minute')+' · PM '+(mode(x,'pm')?'clock times':'by the minute');
 }
 const rItem=it=>'<span class="r-emoji">'+H(it.emoji||'•')+'</span><span class="r-time">'+H(it.time)+'</span><span class="r-task">'+H(it.task)+'</span>';
 function routineCard(sc,w,d){
- const items=sc[w], started=state.runs[today()]?.[w];
- const done=!!state.routineDone[d]?.[w], name=w==='am'?'AM routine':'PM routine';
- return '<section class="card routine-card routine-'+w+'"><div class="card-head"><h2>'+name+'</h2><div class="inline"><small>'+H(sc.name)+'</small>'+
- '<label class="check routine-check" title="Mark '+name+' complete"><input type="checkbox" data-check="routine" value="'+w+'" aria-label="'+name+' complete" '+(done?'checked':'')+(writable(d)?'':' disabled')+'></label></div></div>'+
- (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Tap Edit to add some.</p>')+
- (!sc.fixed&&items.length&&d===today()?button(started?'Restart live view':'Start live view','live-start',w):'')+'</section>';
+ const items=plannedItems(sc,w,d), done=metricDone(d,w), name=metricLabels[w];
+ return '<section class="'+(w==='am'?'routine-card routine-am today-am':'card routine-card routine-pm')+'"><div class="card-head"><h'+(w==='am'?'3':'2')+'>'+name+'</h'+(w==='am'?'3':'2')+'><div class="inline"><small>'+H(sc.name)+'</small>'+
+ (tracking(d)&&writable(d)?'<button type="button" class="quiet" data-act="routine-done" data-value="'+w+'" aria-label="'+name+' complete" aria-pressed="'+done+'">'+(done?'✓ Complete':'Mark complete')+'</button>':'')+'</div></div>'+
+ (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Add them in Settings.</p>')+
+ '</section>';
 }
-// Today's and this week's (Monday onward) checklist completion.
-// Bonuses: extras that never count toward checklist or routine completion.
+function pmFirstEditor(sc,d){
+ if(!pmEditable(d)||!sc.pm.length)return '';
+ const it=plannedItems(sc,'pm',d)[0];
+ return '<div class="today-pm-edit">'+(edit==='pm-first'?
+ '<form class="configure" data-form="pm-first">'+field('First PM task','task',it.task,'maxlength="180" required')+
+ '<div class="two">'+field('Emoji','emoji',it.emoji,'maxlength="16"')+field(mode(sc,'pm')?'Time':'Length','time',it.time,'maxlength="40"')+'</div>'+
+ '<div class="inline wrap actions"><button class="primary">Save for today only</button>'+button('Cancel','edit')+(state.pmFirst[d]?button('Use scheduled first step','reset-pm-first'):'')+'</div></form>':
+ button('Edit today’s first PM step','edit','pm-first'))+'</div>';
+}
+// Bonuses: extras that never count toward routine or office completion.
 const bonusManage='bonus:manage';
 const liveBonuses=()=>state.bonuses.filter(b=>!b.removed);
 function bonusForm(b){
@@ -122,23 +112,21 @@ function bonusProgress(){
 }
 // Routines done on a day, out of 2 (AM and PM).
 const routineOn=(d,w)=>!!(state.routineDays[w]&(1<<M.weekday(d)));
-const routinesOn=d=>['am','pm'].filter(w=>routineOn(d,w));
-const routinesDone=d=>routinesOn(d).filter(w=>state.routineDone[d]?.[w]).length;
 function sumRange(from,to,fn){let a=0,b=0;for(let d=from;d<=to;d=M.add(d,1)){const [x,y]=fn(d);a+=x;b+=y;}return [a,b];}
-const routineTally=d=>[routinesDone(d),routinesOn(d).length];
-// Today's checklist % and routines out of 2, then the same for the week so far (Monday onward).
-function statsCard(now){
- if(now<M.START)return '<section class="card stats-card"><h2>Today</h2><p>'+(M.add(now,1)===M.START?'Arc starts tomorrow.':'Arc starts '+H(M.showDate(M.START,{month:'long',day:'numeric'}))+'.')+'</p></section>';
- const end=now>M.END?M.END:now, from=M.weekStart(end)<M.START?M.START:M.weekStart(end);
- const [a,b]=tally(end), r=routinesDone(end), rt=routinesOn(end).length;
- const [c,e]=sumRange(from,end,tally), [f,g]=sumRange(from,end,routineTally);
- return '<section class="card stats-card"><h2>Today</h2><div class="stats-grid">'+
- '<div class="stat"><strong>'+(b?M.percent(a,b)+'%':'—')+'</strong><small>Checklist · '+a+' / '+b+'</small>'+bar(M.percent(a,b))+'</div>'+
- '<div class="stat"><strong>'+r+' / '+rt+'</strong><small>Routines completed</small>'+bar(M.percent(r,rt))+'</div></div>'+
- '<p class="week-line">Week so far · checklist '+(e?M.percent(c,e)+'%':'—')+' · routines '+f+' / '+g+'</p></section>';
+function todayCard(d,sc,run){
+ const liveButton=d!==today()?'':testing(d)?(sc.am.length||sc.pm.length?button('Preview live view','preview-today','','primary'):''):run?button('Open live view','live-open','','primary'):
+ ['am','pm'].filter(w=>routineOn(d,w)&&!mode(sc,w)&&sc[w].length&&!state.runs[d]?.[w])
+ .filter(w=>w===(new Date().getHours()<12?'am':'pm')).map(w=>button('Start '+w.toUpperCase()+' live view','live-start',w,'primary')).join('');
+ const officeLabel=M.weekday(d)===4?"don't clock out before 4:30":"don't leave office before 5";
+ return '<section class="card today-card"><h2>Today</h2>'+
+ (liveButton?'<div class="live-bar">'+liveButton+'</div>':'')+
+ (routineOn(d,'am')?routineCard(sc,'am',d):'')+
+ (officeOn(d)&&tracking(d)?'<fieldset class="bare today-office" '+(writable(d)?'':'disabled')+'>'+check(officeLabel,'office','office',metricDone(d,'office'))+'</fieldset>':'')+
+ (testing(d)?'<p class="muted">System testing · completion is not tracked. Tracking starts Dec 17.</p>':'')+
+ pmFirstEditor(sc,d)+'</section>';
 }
 function todayView(){
- const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,d), run=currentRun(), home=M.setFrom(latest());
+ const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,d), run=currentRun();
  const tag=d<now?'Past day':d>now?'Upcoming':'';
  const [done,total]=tally(d);
  return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS '+M.showDate(M.START,{month:'long',day:'numeric'}).toUpperCase())+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?M.percent(done,total)+'%':'—')+'</span></div>'+
@@ -146,16 +134,14 @@ function todayView(){
  '<p class="muted">'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+(tag?' · '+tag:'')+'</p>'+
  '<button type="button" class="quiet day-step" data-act="day-step" data-value="1" aria-label="Next day"'+(d>=M.END?' disabled':'')+'>&gt;</button></div>'+
  (tag&&selected?button('Back to today','day-home'):'')+'</header>'+
- (run&&state.liveClosed===run.key?'<div class="live-bar">'+button('Open live view','live-open','','primary')+'</div>':'')+
- checklistCard(d)+(routineOn(d,'am')?routineCard(sc,'am',d):'')+(routineOn(d,'pm')?routineCard(sc,'pm',d):'')+bonusCard(d)+
- statsCard(now);
+ todayCard(d,sc,run)+bonusCard(d)+(routineOn(d,'pm')?routineCard(sc,'pm',d):'');
 }
 const dayToggle=(days,prefix)=>'<div class="day-toggle">'+M.DAYS.map((a,i)=>'<label><input type="checkbox" name="'+prefix+i+'" '+(days&(1<<i)?'checked':'')+'><span>'+a.slice(0,2)+'</span></label>').join('')+'</div>';
 const readDays=(data,prefix)=>M.DAYS.reduce((t,_,i)=>data.get(prefix+i)?t|(1<<i):t,0);
 function routineItemForm(x,w,it){
  return '<form class="configure" data-form="r-item" data-sched="'+x.id+'" data-which="'+w+'" data-id="'+(it?it.id:'')+'"><div class="row3">'+
  '<label class="field"><span>Emoji</span><input name="emoji" maxlength="16" value="'+H(it?.emoji??'')+'" placeholder="🙂" autocomplete="off"></label>'+
- '<label class="field"><span>'+(x.fixed?'Time':'Length')+'</span><input name="time" maxlength="40" value="'+H(it?.time??'')+'" placeholder="'+(x.fixed?'5–5:15am':'30 min')+'" autocomplete="off"></label>'+
+ '<label class="field"><span>'+(mode(x,w)?'Time':'Length')+'</span><input name="time" maxlength="40" value="'+H(it?.time??'')+'" placeholder="'+(mode(x,w)?'5–5:15am':'30 min')+'" autocomplete="off"></label>'+
  '<label class="field"><span>Task</span><input name="task" maxlength="180" required value="'+H(it?.task??'')+'" autocomplete="off"></label></div>'+
  '<div class="inline wrap actions"><button class="primary">'+(it?'Save':'Add')+'</button>'+(it?button('Cancel','edit','')+button('Remove','remove-item',x.id+'|'+w+'|'+it.id):'')+'</div></form>';
 }
@@ -167,6 +153,11 @@ function routineEditor(x,w){
  routineItemForm(x,w,null)+
  '<form class="configure inline wrap copy-row" data-form="done-text" data-sched="'+x.id+'" data-which="'+w+'"><label class="field grow"><span>“Up next” text during the last item</span><input name="done" maxlength="80" value="'+H(x.done?.[w]??'')+'" placeholder="routine complete" autocomplete="off"></label><button class="quiet">Save</button></form></section>';
 }
+function timingForm(x,w){
+ const timing='<fieldset><legend>'+w.toUpperCase()+' timing</legend><label class="field"><span>Mode</span><select name="'+w+'Mode"><option value="fixed"'+(mode(x,w)?' selected':'')+'>Clock times</option><option value="flex"'+(!mode(x,w)?' selected':'')+'>By the minute</option></select></label>'+
+ field('Scheduled start (by the minute only)',w+'Start',scheduledStart(x,w),'type="time"')+'<small>Clock-time routines start at the first item’s time.</small></fieldset>';
+ return timing;
+}
 function schedView(){
  const x=state.schedules.find(s=>s.id===schedId);if(!x){view='settings';return settings();}
  const def=x.kind==='default';
@@ -175,37 +166,12 @@ function schedView(){
   '<label class="field"><span>Applies to</span><select name="kind"><option value="weekday"'+(x.kind==='weekday'?' selected':'')+'>Every week on the days below</option><option value="range"'+(x.kind==='range'?' selected':'')+'>A date range (only the days below)</option></select></label>'+
   '<div class="two"><label class="field"><span>From (date range)</span><input type="date" name="from" value="'+x.from+'"></label><label class="field"><span>Through (date range)</span><input type="date" name="through" value="'+x.through+'"></label></div>'+
   '<fieldset><legend>Days</legend>'+dayToggle(x.days,'d')+'</fieldset>')+
- '<label class="check"><input type="checkbox" name="fixed" '+(x.fixed?'checked':'')+'><span>Times are fixed<small>On: live view follows the clock. Type times like 5am or 5–5:15am. Off: live view starts when you open the app. Type lengths like 30 min.</small></span></label>'+
+ timingForm(x,'am')+timingForm(x,'pm')+
  '<button class="primary">Save routine settings</button></form></section>';
  const others=state.schedules.filter(s=>s.id!==x.id);
  const copy=others.length?'<section class="card"><h2>Copy from another routine</h2><form data-form="copy" data-id="'+x.id+'" class="inline wrap copy-row"><label class="field grow"><span>Replace both lists with a copy of</span><select name="from">'+others.map(s=>'<option value="'+s.id+'">'+H(s.name)+'</option>').join('')+'</select></label><button class="quiet">Copy</button></form></section>':'';
  return '<p class="eyebrow">ROUTINE</p><h1>'+H(x.name)+'</h1><p class="muted">'+H(schedSummary(x))+'</p>'+meta+routineEditor(x,'am')+routineEditor(x,'pm')+copy+
- '<div class="inline wrap">'+button('Preview live view','preview-sched',x.id,'primary')+button('Back to settings','tab','settings')+(def?'':button('Delete this override','del-sched',x.id))+'</div>';
-}
-
-function setSummary(x){return x.kind==='default'?'When no override applies':x.kind==='weekday'?dayList(x.days):(x.from&&x.through?M.showDate(x.from)+' – '+M.showDate(x.through):'Dates not set')+(x.kind==='range'&&x.days!==127?' · '+dayList(x.days):'');}
-let setId='';
-function overrideFields(x){
- return field('Override name','name',x.name,'maxlength="60" required')+
- '<label class="field"><span>Applies to</span><select name="kind"><option value="weekday"'+(x.kind==='weekday'?' selected':'')+'>Every week on the days below</option><option value="range"'+(x.kind==='range'?' selected':'')+'>A date range (only the days below)</option></select></label>'+
- '<div class="two"><label class="field"><span>From (date range)</span><input type="date" name="from" value="'+x.from+'"></label><label class="field"><span>Through (date range)</span><input type="date" name="through" value="'+x.through+'"></label></div>'+
- '<fieldset><legend>Days</legend>'+dayToggle(x.days,'d')+'</fieldset>';
-}
-function applyOverride(x,data,v){
- x.name=v('name').slice(0,60)||x.name;x.kind=v('kind')==='range'?'range':'weekday';x.days=readDays(data,'d');
- const a=v('from'),b=v('through');x.from=M.isDate(a)?a:'';x.through=M.isDate(b)?b:'';if(x.from&&x.through&&x.from>x.through)[x.from,x.through]=[x.through,x.from];
-}
-const overrideNote=x=>x.kind==='range'&&!(x.from&&x.through)?'Saved. Add both dates so this override can apply.':x.kind!=='default'&&!x.days?'Saved. Choose at least one day so this override can apply.':'Saved.';
-function listSetView(){
- const x=state.listSets.find(s=>s.id===setId);if(!x){view='settings';return settings();}
- const def=x.kind==='default', rows=current(state,x.id), others=state.listSets.filter(s=>s.id!==x.id);
- return '<p class="eyebrow">DAILY CHECKLIST</p><h1>'+H(x.name)+'</h1><p class="muted">'+H(setSummary(x))+'</p>'+
- (def?'':'<section class="card"><form data-form="listset-meta" data-id="'+x.id+'">'+overrideFields(x)+'<button class="primary">Save override settings</button></form></section>')+
- '<section class="card list habit-card"><div class="card-head"><h2>Items</h2><span class="counter">'+rows.length+'</span></div>'+
- (rows.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'<p class="muted">No items yet.</p>')+
- rows.map(r=>sortable('habits',r.id,edit===r.id?itemForm(r,x.id,''):'<div class="between"><div>'+H(r.label)+'</div>'+button('Rename','edit',r.id)+'</div>')).join('')+itemForm(null,x.id,'')+'</section>'+
- (others.length?'<section class="card"><h2>Copy from another checklist</h2><form data-form="copy-list" data-id="'+x.id+'" class="inline wrap copy-row"><label class="field grow"><span>Replace these items with a copy of</span><select name="from">'+others.map(s=>'<option value="'+s.id+'">'+H(s.name)+'</option>').join('')+'</select></label><button class="quiet">Copy</button></form></section>':'')+
- '<div class="inline wrap">'+button('Back to settings','tab','settings')+(def?'':button('Delete this override','del-listset',x.id))+'</div>';
+ '<div class="inline wrap">'+button('Preview AM','preview-sched',x.id+'|am','primary')+button('Preview PM','preview-sched',x.id+'|pm','primary')+button('Back to settings','tab','settings')+(def?'':button('Delete this override','del-sched',x.id))+'</div>';
 }
 
 // ---------- Progress ----------
@@ -214,22 +180,16 @@ function monthCard(d){
  const [y,m]=month.split('-').map(Number), end=M.add(new Date(Date.UTC(y,m,1)).toISOString().slice(0,10),-1);
  const thru=latest()<end?latest():end;
  const range=Array.from({length:Math.max(0,M.difference(thru,month)+1)},(_,i)=>M.add(month,i)).filter(M.inArc);
- const [done,total]=range.reduce(([a,b],day)=>{const [c,e]=tally(day);return [a+c,b+e];},[0,0]);
- const pct=M.percent(done,total);
- const ring='<div class="month-metric green"><svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="19"/><circle class="fill" cx="24" cy="24" r="19" pathLength="100" stroke-dasharray="'+pct+' 100" transform="rotate(-90 24 24)"/></svg><div><strong>'+(total?pct+'%':'—')+'</strong><small>Checklist completion · '+done+' / '+total+'</small></div></div>';
+ const endRange=thru<month?month:thru;
+ const ring=metrics.map(w=>{
+  const [done,total]=sumRange(month,endRange,d=>[+metricDone(d,w),+metricOn(d,w)]);
+  const pct=M.percent(done,total);
+  return '<div class="month-metric green"><svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="19"/><circle class="fill" cx="24" cy="24" r="19" pathLength="100" stroke-dasharray="'+pct+' 100" transform="rotate(-90 24 24)"/></svg><div><strong>'+(total?pct+'%':'—')+'</strong><small>'+metricLabels[w]+' · '+done+' / '+total+'</small></div></div>';
+ }).join('');
  const days=range.map(day=>{const [a,b]=tally(day);
-  return '<button class="month-day" type="button" data-act="month-day" data-value="'+day+'" aria-label="'+H(M.showDate(day)+': '+(b?a+' of '+b+' checked':'nothing scheduled'))+'"><span>'+Number(day.slice(-2))+'</span>'+(b?'<progress class="green" max="100" value="'+M.percent(a,b)+'" aria-hidden="true"></progress>':'')+'</button>';}).join('');
- return '<section class="card month-card"><div class="card-head"><h2>Month to date</h2><small>'+H(M.showDate(month,{month:'long',year:'numeric'}))+'</small></div><div class="month-metrics habit-metric">'+ring+'</div>'+
- (range.length?'<div class="month-grid">'+M.DAYS.map(a=>'<small>'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(M.weekday(range[0]))+days+'</div><small>Tap a date to review it on the Today tab.</small>':'<p>Completion appears here on '+H(M.showDate(M.START))+'.</p>')+'</section>';
-}
-function routineProgress(){
- const now=latest();if(now<M.START)return '';
- const month=now.slice(0,7)+'-01', mFrom=month<M.START?M.START:month;
- const count=(from,w)=>{let n=0,t=0;for(let d=from;d<=now;d=M.add(d,1)){if(!routineOn(d,w))continue;t++;if(state.routineDone[d]?.[w])n++;}return [n,t];};
- const row=(label,[n,t])=>'<li><span>'+label+'</span><strong>'+n+' / '+t+(t?' · '+M.percent(n,t)+'%':'')+'</strong></li>';
- const block=(title,from)=>{const am=count(from,'am'),pm=count(from,'pm'),all=[am[0]+pm[0],am[1]+pm[1]];
-  return '<h3>'+title+'</h3><ul class="stat-list">'+row('Both routines',all)+row('AM routine',am)+row('PM routine',pm)+'</ul>'+bar(M.percent(...all));};
- return '<section class="card routine-progress"><h2>Routines</h2>'+block(M.showDate(month,{month:'long'})+' to date',mFrom)+block('90-day arc',M.START)+'</section>';
+  return '<button class="month-day" type="button" data-act="month-day" data-value="'+day+'" aria-label="'+H(M.showDate(day)+': '+(testing(day)?'System testing':b?a+' of '+b+' completed':'nothing scheduled'))+'"><span>'+Number(day.slice(-2))+'</span>'+(testing(day)?'<small>Test</small>':b?'<progress class="green" max="100" value="'+M.percent(a,b)+'" aria-hidden="true"></progress>':'')+'</button>';}).join('');
+ return '<section class="card month-card"><div class="card-head"><h2>Month to date</h2><small>'+H(M.showDate(month,{month:'long',year:'numeric'}))+'</small></div><div class="month-metrics habit-metric">'+ring+'</div>'+(month==='2026-12-01'?'<p class="muted">Dec 14–16: system testing. Completion tracking begins Dec 17.</p>':'')+
+ (range.length?'<div class="month-grid">'+M.DAYS.map(a=>'<small>'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(M.weekday(range[0]))+days+'</div><small>Tap a date to review it on the Today tab.</small>':'<p>Completion appears here on '+H(M.showDate(M.TRACK_START))+'.</p>')+'</section>';
 }
 function progressView(){
  const n=M.arcDay(today());
@@ -240,20 +200,16 @@ function progressView(){
   return '<div class="weekly-row"><div class="between"><span>Week '+(i+1)+' · '+H(M.showDate(from))+'</span><strong>'+(total?M.percent(done,total)+'%':'—')+'</strong></div>'+bar(M.percent(done,total))+'</div>';
  }).reverse().join('');
  return '<header class="page-head"><p class="eyebrow">'+H((M.showDate(M.START)+' – '+M.showDate(M.END)).toUpperCase())+'</p><h1>Progress</h1></header>'+monthCard(M.setFrom(latest()))+
- routineProgress()+bonusProgress()+
- '<section class="card"><div class="between"><h2>90-day completion</h2><strong class="day-pct">'+(sum[1]?M.percent(...sum)+'%':'—')+'</strong></div><p>Checklist items checked out of the items on your list through today.</p>'+bar(M.percent(...sum))+'<small>Day '+n+' / 90 · '+sum[0]+' of '+sum[1]+' checked</small></section>'+
- '<section class="card"><h2>By week</h2>'+(weeks||'<p>Tracking starts '+H(M.showDate(M.START))+'.</p>')+'</section>';
+ bonusProgress()+
+ '<section class="card"><div class="between"><h2>90-day completion</h2><strong class="day-pct">'+(sum[1]?M.percent(...sum)+'%':'—')+'</strong></div><p>AM routines, PM routines, and office / clock-out targets through today.</p>'+bar(M.percent(...sum))+'<small>Day '+n+' / 90 · '+sum[0]+' of '+sum[1]+' completed</small></section>'+
+ '<section class="card"><h2>By week</h2>'+(weeks||'<p>Tracking starts '+H(M.showDate(M.TRACK_START))+'.</p>')+'</section>';
 }
 
 // ---------- Settings ----------
 function settings(){
  const def=state.schedules.find(x=>x.kind==='default'), others=state.schedules.filter(x=>x.kind!=='default');
  const row=x=>'<div class="between"><div><strong>'+H(x.name)+'</strong><small>'+H(schedSummary(x))+'</small></div>'+button('Edit','open-sched',x.id)+'</div>';
- const lrow=x=>'<div class="between"><div><strong>'+H(x.name)+'</strong><small>'+H(setSummary(x))+'</small></div>'+button('Edit','open-listset',x.id)+'</div>';
  return '<p class="eyebrow">DEVICE / DATA</p><h1>Settings</h1>'+
- '<section class="card list"><h2>Daily checklists</h2><p>The default checklist shows unless an override matches the day. A date-range override beats a weekday override. If two of the same kind match, the higher one wins.</p>'+
- '<div class="sched-row">'+lrow(state.listSets[0])+'</div>'+(state.listSets.length>1?'<p class="reorder-note">Drag ⠿ to reorder overrides.</p>':'')+state.listSets.slice(1).map(x=>sortable('listsets',x.id,lrow(x))).join('')+
- '<div class="inline wrap actions">'+button('Add weekday override','add-listset','weekday')+button('Add date-range override','add-listset','range')+'</div></section>'+
  '<section class="card list"><h2>Routines</h2><p>The default routine runs unless an override matches the day. A date-range override beats a weekday override. If two of the same kind match, the higher one wins.</p>'+
  '<div class="sched-row">'+row(def)+'</div>'+(others.length?'<p class="reorder-note">Drag ⠿ to reorder overrides.</p>':'')+others.map(x=>sortable('scheds',x.id,row(x))).join('')+
  '<div class="inline wrap actions">'+button('Preview tomorrow’s live view','preview-tomorrow','','primary')+'</div>'+
@@ -276,7 +232,7 @@ function render(){
  nav.hidden=false;
  nav.innerHTML=[['today','Today','◉'],['progress','Progress','↗']].map(([n,label,icon])=>'<button type="button" data-act="tab" data-value="'+n+'"'+(view===n?' aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join('');
  const banner=storageIssue?'<p class="warning" role="alert">'+H(storageIssue)+'</p>':'';
- screen.innerHTML=banner+(view==='settings'?settings():view==='sched'?schedView():view==='listset'?listSetView():view==='progress'?progressView():todayView());
+ screen.innerHTML=banner+(view==='settings'?settings():view==='sched'?schedView():view==='progress'?progressView():todayView());
 }
 
 // ---------- Live view ----------
@@ -287,17 +243,24 @@ document.body.append(live);
 const L={emoji:live.querySelector('.live-emoji'),task:live.querySelector('.live-task'),clock:live.querySelector('.live-clock'),next:live.querySelector('.live-next')};
 let shown=false, wake=null, liveKey='', preview=null;
 const tag=live.querySelector('.live-tag');
+function localTime(day,minutes){
+ const d=new Date(day+'T00:00:00');d.setMinutes(minutes);return d.getTime();
+}
+function timeline(sc,w,d){
+ const items=plannedItems(sc,w,d);
+ if(mode(sc,w))return M.fixedTimeline(items,w,localTime(d,0));
+ const t=M.parseClock(scheduledStart(sc,w),null,w);
+ return M.flexTimeline(items,state.runs[d]?.[w]??localTime(d,t.start));
+}
 function currentRun(now=Date.now()){
- const d=M.key(new Date(now)), sc=M.scheduleFor(state,d), mid=new Date(now);mid.setHours(0,0,0,0);
- if(d<M.START)return null;
-
- for(const w of ['am','pm']){
+ const d=M.key(new Date(now)), sc=M.scheduleFor(state,d);
+ if(!tracking(d))return null;
+ for(const w of ['pm','am']){
   if(!routineOn(d,w))continue;
-  const st=state.runs[d]?.[w];
-  const tl=sc.fixed?M.fixedTimeline(sc[w],w,mid.getTime()):st?M.flexTimeline(sc[w],st):[];
-  if(!tl.length)continue;
-  const end=tl.at(-1).end;
-  if(now>=tl[0].start&&now<end)return {key:d+':'+w,tl,end,idx:tl.findLastIndex(x=>x.start<=now),done:sc.done?.[w]};
+  const tl=timeline(sc,w,d);if(!tl.length)continue;
+  const end=tl.at(-1).end, start=tl[0].start, key=d+':'+w, done=sc.done?.[w];
+  if(now>=start&&now<end)return {key,tl,end,idx:tl.findLastIndex(x=>x.start<=now),done};
+  if(now>=localTime(d,w==='am'?300:1020)&&now<start)return {key:key+':wait',tl,end,waiting:w,start};
  }
  return null;
 }
@@ -309,6 +272,12 @@ const clockLabel=ms=>new Date(ms).toLocaleTimeString('en-US',{hour:'numeric',min
 const redFor=rem=>{const t=Math.min(1,Math.max(0,1-rem/300000));return 'hsl(0,'+Math.round(45+55*t)+'%,'+Math.round(84-34*t)+'%)';};
 const setText=(el,v)=>{if(el.textContent!==v)el.textContent=v;};
 function paintLive(run,now=Date.now()){
+ if(run.waiting){
+  const rem=Math.max(0,run.start-now), first=run.tl[0];
+  live.style.background='#000';live.style.color=rem>300000?'#fff':redFor(rem);
+  setText(L.emoji,'');setText(L.task,run.waiting.toUpperCase()+' routine starts at '+clockLabel(run.start));
+  setText(L.clock,countdown(rem));setText(L.next,'Up next: '+first.task);return;
+ }
  const i=run.idx, since=now-run.tl[i].start;
  let show=i, bg='#000', fg='';
  if(i>0&&since<1500){show=i-1;const on=Math.floor(since/250)%2===0;bg=on?'#ff1a1a':'#000';fg=on?'#000':'#ff1a1a';}
@@ -329,7 +298,7 @@ function tick(){
   if(!shown)showLive();
   paintLive({tl:preview.tl,done:preview.done,end:preview.end,idx:preview.tl.findLastIndex(x=>x.start<=now)},now);return;
  }
- const run=currentRun(), closed=run&&state.liveClosed===run.key, k=run?run.key+(closed?':closed':''):'';
+ const run=currentRun(), closed=run&&(state.liveClosed===run.key||state.liveClosed===run.key+':wait'), k=run?run.key+(closed?':closed':''):'';
  if(k!==liveKey){liveKey=k;if(view==='today')render();}
  if(!run||closed){if(shown)hideLive();return;}
  if(!shown)showLive();
@@ -337,44 +306,28 @@ function tick(){
 }
 function startRun(w){
  const d=today();
+ if(!tracking(d))return;
  change(s=>{s.runs[d]={...(s.runs[d]||{}),[w]:Date.now()};s.liveClosed='';const keys=Object.keys(s.runs).sort();while(keys.length>7)delete s.runs[keys.shift()];},{paint:false});
  tick();
 }
 // Preview plays a routine at 10x speed, starting just over 5 minutes before a task change.
-function startPreview(sc,day){
- const mid=new Date(day+'T00:00:00').getTime(), w=sc.am.length?'am':'pm';
- const tl=sc.fixed?M.fixedTimeline(sc[w],w,mid):M.flexTimeline(sc[w],mid+8*3600000);
- if(!tl.length){flash(sc.fixed&&sc[w].length?'Add times live view can read, like 5am, to preview.':'Add routine items to preview the live view.');return;}
+function startPreview(sc,day,w=sc.am.length?'am':'pm'){
+ const tl=timeline(sc,w,day);
+ if(!tl.length){flash(mode(sc,w)&&sc[w].length?'Add times live view can read, like 5am, to preview.':'Add routine items to preview the live view.');return;}
  const change=tl[1]?tl[1].start:tl[0].end;
  preview={tl,done:sc.done?.[w],end:tl.at(-1).end,real:Date.now(),base:Math.max(tl[0].start,change-320000)};
  tag.hidden=false;tick();
 }
 function stopPreview(){preview=null;tag.hidden=true;hideLive();liveKey='';tick();}
-// On days without set times, opening the app starts the AM routine, or the PM routine after noon once AM has run.
-function autoStart(){
- const d=today(), sc=M.scheduleFor(state,d);
- if(!sc||sc.fixed||currentRun())return;
- const r=state.runs[d]||{};
- const w=!r.am&&sc.am.length&&routineOn(d,'am')?'am':!r.pm&&sc.pm.length&&routineOn(d,'pm')&&new Date().getHours()>=12?'pm':'';
- if(w)startRun(w);
-}
-
 // ---------- Events ----------
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const {act,value}=b.dataset;
  if(act==='home')go('today');
  else if(act==='tab'){if(['today','progress','settings'].includes(value))go(value);}
- else if(act==='settings'){if(!['settings','sched','listset'].includes(view))previous=view;go('settings');}
+ else if(act==='settings'){if(!['settings','sched'].includes(view))previous=view;go('settings');}
  else if(act==='back')go(previous);
  else if(act==='edit'){edit=edit===value?'':value;render();}
- else if(act==='remove-check'){edit=view==='listset'?'':manage;if(change(s=>removeRow(s.routines,value)))flash('Item removed from your list.');}
  else if(act==='remove-bonus'){edit=bonusManage;change(s=>{const b=s.bonuses.find(x=>x.id===value);if(!b)return;const used=Object.values(s.bonusChecks).some(m=>m[value]);if(used)b.removed=true;else s.bonuses=s.bonuses.filter(x=>x.id!==value);});flash('Bonus removed. Its past count stays in Progress.');}
  else if(act==='open-sched'){schedId=value;go('sched');}
- else if(act==='open-listset'){setId=value;go('listset');}
- else if(act==='add-listset'){
-  const id=M.id(), range=value==='range';
-  if(change(s=>s.listSets.push({id,kind:range?'range':'weekday',name:range?'Date range':'Weekday override',days:range?127:0,from:range?editDay():'',through:''}),{paint:false})){setId=id;go('listset');}
- }
- else if(act==='del-listset'){if(confirm('Delete this checklist override? Days it covered will use another checklist, including past days.')&&change(s=>s.listSets=s.listSets.filter(x=>x.id!==value||x.kind==='default'),{paint:false}))go('settings');}
  else if(act==='add-sched'){
   const id=M.id(), range=value==='range';
   if(change(s=>s.schedules.push({id,kind:range?'range':'weekday',name:range?'Date range':'Weekday override',days:range?127:0,from:range?editDay():'',through:'',fixed:true,am:[],pm:[]}),{paint:false})){schedId=id;go('sched');}
@@ -387,20 +340,27 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(act==='day-step')stepDay(Number(value));
  else if(act==='day-home'){selected='';edit='';render();}
  else if(act==='live-close'&&preview)stopPreview();
+ else if(act==='preview-today'){const d=today();startPreview(M.scheduleFor(state,d),d);}
  else if(act==='preview-tomorrow'){const d=M.add(today(),1);startPreview(M.scheduleFor(state,d),d);}
- else if(act==='preview-sched'){const x=state.schedules.find(y=>y.id===value);if(x)startPreview(x,today());}
+ else if(act==='preview-sched'){const [id,w]=value.split('|'),x=state.schedules.find(y=>y.id===id);if(x)startPreview(x,today(),w);}
  else if(act==='live-close'){const run=currentRun();if(run)change(s=>s.liveClosed=run.key,{paint:false});hideLive();liveKey='';tick();}
  else if(act==='live-open'){change(s=>s.liveClosed='',{paint:false});tick();}
  else if(act==='live-start'&&['am','pm'].includes(value))startRun(value);
+ else if(act==='routine-done'){
+  const d=chosen();if(!writable(d)||!['am','pm'].includes(value)||!metricOn(d,value))return;
+  change(s=>{const r={...(s.routineDone[d]||{}),[value]:!metricDone(d,value)};if(r.am||r.pm)s.routineDone[d]=r;else delete s.routineDone[d];});
+  screen.querySelector('[data-act="routine-done"][data-value="'+value+'"]')?.focus({preventScroll:true});
+ }
+ else if(act==='reset-pm-first'&&pmEditable(today())){edit='';change(s=>delete s.pmFirst[today()]);tick();}
 });
 document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)return;e.preventDefault();
  const data=new FormData(f), k=f.dataset.form, v=n=>String(data.get(n)??'').trim();
- if(k==='check-item'){
-  const label=v('label').slice(0,180), id=f.dataset.id;if(!label)return;
-  const set=state.listSets.some(x=>x.id===f.dataset.set)?f.dataset.set:'default';
-  const row=id?current(state,set).find(r=>r.id===id):null;if(id&&!row)return;
-  edit=view==='listset'?'':manage;
-  if(change(s=>editRow(s.routines,row?s.routines.find(r=>r.id===id):null,label,s.checks,set)))document.querySelector('[data-form="check-item"] input')?.focus({preventScroll:true});
+ if(k==='pm-first'){
+  const d=today(),sc=M.scheduleFor(state,d),task=v('task').slice(0,180);
+  if(chosen()!==d||!pmEditable(d)||!sc.pm.length||!task)return;
+  const time=v('time').slice(0,40);
+  if(mode(sc,'pm')&&!M.parseClock(time,null,'pm')){flash('Enter a clock time, such as 5:30pm.');return;}
+  edit='';if(change(s=>s.pmFirst[d]={task,time,emoji:v('emoji').slice(0,16)})){tick();flash('Saved for today only.');}
  }
  else if(k==='r-item'){
   const sid=f.dataset.sched, w=f.dataset.which, iid=f.dataset.id, task=v('task');
@@ -408,7 +368,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
   const rec={emoji:v('emoji').slice(0,16),time:v('time').slice(0,40),task:task.slice(0,180)};
   edit='';
   if(change(s=>{const t=s.schedules.find(y=>y.id===sid);if(iid){const it=t[w].find(i=>i.id===iid);if(it)Object.assign(it,rec);}else t[w].push({id:M.id(),...rec});})){
-   flash(x.fixed&&!M.parseClock(rec.time,null,w)?'Saved. Live view can’t read that time yet. Try 5am or 5–5:15am.':'Saved.');
+   flash(mode(x,w)&&!M.parseClock(rec.time,null,w)?'Saved. Live view can’t read that time yet. Try 5am or 5–5:15am.':'Saved.');
    if(!iid)document.querySelector('form[data-form="r-item"][data-which="'+w+'"][data-id=""] input[name="emoji"]')?.focus({preventScroll:true});
   }
  }
@@ -418,7 +378,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
  }
  else if(k==='sched-meta'){
   const id=f.dataset.id;
-  change(s=>{const x=s.schedules.find(y=>y.id===id);if(!x)return;x.fixed=!!data.get('fixed');
+  change(s=>{const x=s.schedules.find(y=>y.id===id);if(!x)return;x.fixed={am:v('amMode')!=='flex',pm:v('pmMode')!=='flex'};x.start={am:v('amStart')||'05:00',pm:v('pmStart')||'17:00'};
    if(x.kind!=='default'){x.name=v('name').slice(0,60)||x.name;x.kind=v('kind')==='range'?'range':'weekday';x.days=readDays(data,'d');
     const a=v('from'),b=v('through');x.from=M.isDate(a)?a:'';x.through=M.isDate(b)?b:'';if(x.from&&x.through&&x.from>x.through)[x.from,x.through]=[x.through,x.from];}});
   const x=state.schedules.find(y=>y.id===id);
@@ -431,16 +391,6 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
   const label=v('label').slice(0,180), id=f.dataset.id;if(!label)return;
   edit=bonusManage;
   if(change(s=>{if(id){const b=s.bonuses.find(x=>x.id===id&&!x.removed);if(b)b.label=label;}else s.bonuses.push({id:M.id(),label});}))document.querySelector('[data-form="bonus-item"] input')?.focus({preventScroll:true});
- }
- else if(k==='listset-meta'){
-  const id=f.dataset.id;change(s=>{const x=s.listSets.find(y=>y.id===id);if(x&&x.kind!=='default')applyOverride(x,data,v);});
-  flash(overrideNote(state.listSets.find(y=>y.id===id)));
- }
- else if(k==='copy-list'){
-  const to=f.dataset.id, src=state.listSets.find(x=>x.id===v('from'));
-  if(!src||!confirm('Replace this checklist’s items with a copy of '+src.name+'?'))return;
-  const items=current(state,src.id);
-  if(change(s=>{for(const r of current(s,to))removeRow(s.routines,r.id);for(const r of items)s.routines.push({id:M.id(),label:r.label,group:'habits',time:'',days:r.days,timer:0,set:to,from:editDay()});}))flash('Copied.');
  }
  else if(k==='copy'){
   const to=f.dataset.id, src=state.schedules.find(x=>x.id===v('from'));
@@ -456,28 +406,22 @@ document.addEventListener('change',e=>{const x=e.target;
   if(!writable(d)||!liveBonuses().some(b=>b.id===k)){x.checked=!x.checked;return;}
   change(s=>{s.bonusChecks[d]??={};if(x.checked)s.bonusChecks[d][k]=true;else{delete s.bonusChecks[d][k];if(!Object.keys(s.bonusChecks[d]).length)delete s.bonusChecks[d];}});
  }
- else if(x.dataset.check==='routine'){
-  const d=chosen(), w=x.value;
-  if(!writable(d)||!['am','pm'].includes(w)||!routineOn(d,w)){x.checked=!x.checked;return;}
-  change(s=>{const r={...(s.routineDone[d]||{}),[w]:x.checked};if(r.am||r.pm)s.routineDone[d]=r;else delete s.routineDone[d];});
- }
- else if(x.dataset.check==='daily'){
-  const d=chosen(), k=x.value;
-  if(!writable(d)||!checklist(state,d).some(r=>r.id===k)){x.checked=!x.checked;return;}
-  change(s=>{s.checks[d]??={};if(x.checked)s.checks[d][k]=true;else delete s.checks[d][k];});
-  Array.from(document.querySelectorAll('input[data-check="daily"]')).find(e=>e.value===k)?.focus({preventScroll:true});
+ else if(x.dataset.check==='office'){
+  const d=chosen();if(!writable(d)||!metricOn(d,'office')){x.checked=!x.checked;return;}
+  change(s=>{if(x.checked)s.officeDone[d]=true;else delete s.officeDone[d];});
+  screen.querySelector('[data-check="office"]')?.focus({preventScroll:true});
  }
  else if(x.dataset.field==='date'){if(writable(x.value)){selected=x.value;edit='';render();}}
 });
 function timeTick(){const d=M.key();if(clockDate!==d){clockDate=d;render();}}
 setInterval(()=>{timeTick();tick();},250);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){timeTick();autoStart();tick();holdWake();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){timeTick();tick();holdWake();}});
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
  const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload();}});
  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
 }
-render();autoStart();tick();
+render();tick();
 
 // ---------- Step between days ----------
 function stepDay(n){
@@ -489,9 +433,7 @@ function stepDay(n){
 
 // ---------- Drag to reorder ----------
 function listFor(s,group){
- if(group==='habits')return s.routines;
  if(group==='scheds')return s.schedules;
- if(group==='listsets')return s.listSets;
  if(group==='bonuses')return s.bonuses;
  const [sid,w]=group.split(':'), x=s.schedules.find(y=>y.id===sid);
  return x&&['am','pm'].includes(w)?x[w]:null;

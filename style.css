@@ -148,3 +148,14 @@ body.live-on{overflow:hidden}
 .habit-card .check input:checked,.routine-card .check input:checked,.bonus-card .check input:checked{background:var(--tone);border-color:var(--tone)}
 .routine-pm .check input:checked:after{color:#fff}
 .live-bar .primary{background:linear-gradient(140deg,#202023f5,#121215ef);color:#fff;border:1px solid #ffffff26;border-radius:21px;font-weight:600;min-height:52px}
+
+/* Today’s priority order and three independent monthly measures. */
+.today-card .live-bar { margin: .65rem 0 1rem; }
+.today-card .today-am { margin: .7rem 0; }
+.today-card .today-office { margin: .8rem 0 0; }
+.today-pm-edit { margin-top: .75rem; }
+.month-card .month-metrics.habit-metric { display: grid; grid-template-columns: 1fr; gap: .6rem; }
+.month-day small { font-size: .62rem; }
+@media (min-width: 680px) {
+ .month-card .month-metrics.habit-metric { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
