@@ -168,3 +168,16 @@ body.live-on{overflow:hidden}
 .month-box.off, .month-box.upcoming { border-color: #777; color: #b6b6b6; border-style: dashed; }
 .month-test-label { font-size: .64rem; }
 .month-key { margin: .55rem 0; font-size: .78rem; }
+
+/* A quiet, editable quote directly below the Today title. */
+.today-quote {
+ display: block; width: 100%; box-sizing: border-box; margin: .25rem 0 .65rem;
+ padding: .35rem .5rem; border: 1px solid transparent; border-radius: .4rem;
+ background: rgba(22,22,22,.5); color: #b5b5b5; resize: vertical;
+ font: inherit; font-size: 16px; line-height: 1.35;
+}
+.today-quote::placeholder { color: #a0a0a0; }
+.today-quote:focus { border-color: #888; }
+@media (min-width: 680px) { .today-quote { font-size: .875rem; } }
+
+.routine-start { margin: .35rem 0 .65rem; }

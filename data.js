@@ -42,7 +42,7 @@ export function defaultSchedules(){return [
  {id:'sunday',kind:'weekday',name:'Sunday',days:1<<6,from:'',through:'',fixed:false,am:[],pm:[]}];}
 export function defaults(){
   const records=(data,group)=>data.map(([label,time='',days=127,timer=0],i)=>({id:group+'-'+i,label,group,time,days,timer,phase:0,from:START}));
-  return {version:1,mountain:[],prep:[],prepDone:null,photo:null,stagePlans:{},
+  return {version:1,mountain:[],prep:[],prepDone:null,photo:null,todayQuote:'',stagePlans:{},
   routines:records([['FBYT & Pin during Freedom breaks only']],'habits'),
   reset:['Laundry and prepare clothes','Grocery delivery and food prep','Clean','Self-care','Prepare outfits (Saturday)','Plan work priorities','Review calendar and appointments','Plan workouts','Fun, especially outdoors','Thrifting or shopping','Sunday morning plans','Library'].map((label,i)=>({id:'reset-'+i,label,from:START})),
   split:['Upper','Legs','Flex','Upper','Legs','Run & calisthenics','Flex'],checks:{},resetChecks:{},proof:{},goals:[],favorites:[],why:{},weeklyTarget:75,weeklyReward:'',weeklyRewards:{},milestoneSeen:{},program:{practice:{},light:{},reviews:{},adopted:{}},capacity:{steps:[],logs:{},check:null},season:{holiday:{...holidayDefault},conference:null,touch:{},takeaway:{},personal:{steps:[],logs:{},check:null}},rewards:{},claimed:{},resumes:{},timer:null,schedules:defaultSchedules(),listSets:[{id:'default',kind:'default',name:'Default',days:127,from:'',through:''}],runs:{},liveClosed:'',routineDone:{},officeDone:{},pmFirst:{},routineDays:{am:127,pm:79},bonuses:[],bonusChecks:{}};
@@ -76,6 +76,7 @@ export function normalize(o){
   base.prep=rows(o.prep,x=>({id:x.id,label:x.label,done:x.done===true}));
   base.prepDone=typeof o.prepDone==='string'&&Number.isFinite(Date.parse(o.prepDone))?o.prepDone:null;
   base.photo=photoOK(o.photo)?o.photo:null;
+  base.todayQuote=cleanText(o.todayQuote,500);
   base.stagePlans=Object.fromEntries(STAGES.flatMap(({id})=>{
     const x=o.stagePlans?.[id];
     return x&&['hold','habit','goal'].includes(x.type)?[[id,{type:x.type,kind:x.kind==='Work'?'Work':'Personal',label:cleanText(x.label,180),rowId:safeId(x.rowId)?x.rowId:null}]]:[];
@@ -126,9 +127,10 @@ export function normalize(o){
   base.timer=Number.isFinite(o.timer)?o.timer:null;
   // Checklist rows planned for the retired later phases are dropped; current rows keep their history.
   base.routines=base.routines.filter(r=>!(r.phase>0)).map(({phase,...r})=>r);
+  const hasStep=x=>x&&(x.task.trim()||x.time.trim()||x.emoji.trim());
   const item=x=>isObject(x)&&safeId(x.id)?{id:x.id,emoji:cleanText(x.emoji,16),time:cleanText(x.time,40),task:cleanText(x.task,180)}:null;
   if(Array.isArray(o.schedules)){
-    let sc=list(o.schedules).filter(x=>isObject(x)&&safeId(x.id)&&['default','weekday','range'].includes(x.kind)).map(x=>({id:x.id,kind:x.kind,name:cleanText(x.name,60)||'Override',days:Number.isInteger(x.days)&&x.days>=0&&x.days<=127?x.days:127,from:isDate(x.from)?x.from:'',through:isDate(x.through)?x.through:'',fixed:{am:typeof x.fixed?.am==='boolean'?x.fixed.am:x.fixed!==false,pm:typeof x.fixed?.pm==='boolean'?x.fixed.pm:x.fixed!==false},done:{am:cleanText(x.done?.am,80),pm:cleanText(x.done?.pm,80)},am:list(x.am).map(item).filter(t=>t&&t.task),pm:list(x.pm).map(item).filter(t=>t&&t.task)}));
+    let sc=list(o.schedules).filter(x=>isObject(x)&&safeId(x.id)&&['default','weekday','range'].includes(x.kind)).map(x=>({id:x.id,kind:x.kind,name:cleanText(x.name,60)||'Override',days:Number.isInteger(x.days)&&x.days>=0&&x.days<=127?x.days:127,from:isDate(x.from)?x.from:'',through:isDate(x.through)?x.through:'',fixed:{am:typeof x.fixed?.am==='boolean'?x.fixed.am:x.fixed!==false,pm:typeof x.fixed?.pm==='boolean'?x.fixed.pm:x.fixed!==false},done:{am:cleanText(x.done?.am,80),pm:cleanText(x.done?.pm,80)},am:list(x.am).map(item).filter(hasStep),pm:list(x.pm).map(item).filter(hasStep)}));
     const def=sc.find(x=>x.kind==='default')??defaultSchedules()[0];
     base.schedules=[def,...sc.filter(x=>x.kind!=='default')];
   }
@@ -144,7 +146,7 @@ export function normalize(o){
   if(isObject(o.routineDays))base.routineDays={am:rd(o.routineDays.am)?o.routineDays.am:127,pm:rd(o.routineDays.pm)?o.routineDays.pm:79};
   base.routineDone=Object.fromEntries(Object.entries(dated(o.routineDone,x=>({am:x?.am===true,pm:x?.pm===true}))).filter(([d,x])=>d>=TRACK_START&&inArc(d)&&(x.am||x.pm)));
   base.officeDone=Object.fromEntries(Object.entries(dated(o.officeDone,x=>x===true)).filter(([d,x])=>x&&d>=TRACK_START&&inArc(d)&&weekday(d)<5));
-  base.pmFirst=Object.fromEntries(Object.entries(dated(o.pmFirst,x=>({task:cleanText(x?.task,180),time:cleanText(x?.time,40),emoji:cleanText(x?.emoji,16)}))).filter(([d,x])=>inArc(d)&&[0,3].includes(weekday(d))&&x.task.trim()));
+  base.pmFirst=Object.fromEntries(Object.entries(dated(o.pmFirst,x=>({task:cleanText(x?.task,180),time:cleanText(x?.time,40),emoji:cleanText(x?.emoji,16)}))).filter(([d,x])=>inArc(d)&&[0,3].includes(weekday(d))&&hasStep(x)));
   return base;
 }
 export function backup(s,includePhoto=false){const data=JSON.parse(JSON.stringify(s)); if(!includePhoto)delete data.photo; return {format:'winter-arc-backup',version:1,data};}

@@ -72,6 +72,7 @@ function routineCard(sc,w,d){
  const items=plannedItems(sc,w,d), done=metricDone(d,w), name=metricLabels[w];
  return '<section class="'+(w==='am'?'routine-card routine-am today-am':'card routine-card routine-pm')+'"><div class="card-head"><h'+(w==='am'?'3':'2')+'>'+name+'</h'+(w==='am'?'3':'2')+'><div class="inline"><small>'+H(sc.name)+'</small>'+
  (tracking(d)&&writable(d)?'<button type="button" class="quiet" data-act="routine-done" data-value="'+w+'" aria-label="'+name+' complete" aria-pressed="'+done+'">'+(done?'✓ Complete':'Mark complete')+'</button>':'')+'</div></div>'+
+ (!mode(sc,w)&&d===today()?'<div class="routine-start"><button type="button" class="primary" data-act="live-start" data-value="'+w+'"'+(tracking(d)&&items.length?'':' disabled')+'>Start routine</button></div>':'')+
  (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Add them in Settings.</p>')+
  '</section>';
 }
@@ -79,7 +80,7 @@ function pmFirstEditor(sc,d){
  if(!pmEditable(d)||!sc.pm.length)return '';
  const it=plannedItems(sc,'pm',d)[0];
  return '<div class="today-pm-edit">'+(edit==='pm-first'?
- '<form class="configure" data-form="pm-first">'+field('First PM task','task',it.task,'maxlength="180" required')+
+ '<form class="configure" data-form="pm-first">'+field('First PM task (optional)','task',it.task,'maxlength="180"')+
  '<div class="two">'+field('Emoji','emoji',it.emoji,'maxlength="16"')+field(mode(sc,'pm')?'Time':'Length','time',it.time,'maxlength="40"')+'</div>'+
  '<div class="inline wrap actions"><button class="primary">Save for today only</button>'+button('Cancel','edit')+(state.pmFirst[d]?button('Use scheduled first step','reset-pm-first'):'')+'</div></form>':
  button('Edit today’s first PM step','edit','pm-first'))+'</div>';
@@ -110,9 +111,7 @@ function bonusProgress(month){
 // Routines done on a day, out of 2 (AM and PM).
 const routineOn=(d,w)=>!!(state.routineDays[w]&(1<<M.weekday(d)));
 function todayCard(d,sc,run){
- const liveButton=d!==today()?'':testing(d)?(sc.am.length||sc.pm.length?button('Preview live view','preview-today','','primary'):''):run?button('Open live view','live-open','','primary'):
- ['am','pm'].filter(w=>routineOn(d,w)&&!mode(sc,w)&&sc[w].length&&!state.runs[d]?.[w])
- .filter(w=>w===(new Date().getHours()<12?'am':'pm')).map(w=>button('Start '+w.toUpperCase()+' live view','live-start',w,'primary')).join('');
+ const liveButton=d!==today()?'':testing(d)?(sc.am.length||sc.pm.length?button('Preview live view','preview-today','','primary'):''):run?button('Open live view','live-open','','primary'):'';
  const officeLabel=M.weekday(d)===4?"don't clock out before 4:30":"don't leave office before 5";
  return '<section class="card today-card"><h2>Today</h2>'+
  (liveButton?'<div class="live-bar">'+liveButton+'</div>':'')+
@@ -125,6 +124,7 @@ function todayView(){
  const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,d), run=currentRun();
  const tag=d<now?'Past day':d>now?'Upcoming':'';
  return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS '+M.showDate(M.START,{month:'long',day:'numeric'}).toUpperCase())+'</p><h1>Winter Arc</h1>'+
+ '<textarea class="today-quote" id="today-quote" aria-label="Your quote" placeholder="Type a quote…" maxlength="500" rows="2">'+H(state.todayQuote)+'</textarea>'+
  '<div class="day-nav"><button type="button" class="quiet day-step" data-act="day-step" data-value="-1" aria-label="Previous day"'+(d<=M.START?' disabled':'')+'>&lt;</button>'+
  '<p class="muted">'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+(tag?' · '+tag:'')+'</p>'+
  '<button type="button" class="quiet day-step" data-act="day-step" data-value="1" aria-label="Next day"'+(d>=M.END?' disabled':'')+'>&gt;</button></div>'+
@@ -137,7 +137,7 @@ function routineItemForm(x,w,it){
  return '<form class="configure" data-form="r-item" data-sched="'+x.id+'" data-which="'+w+'" data-id="'+(it?it.id:'')+'"><div class="row3">'+
  '<label class="field"><span>Emoji</span><input name="emoji" maxlength="16" value="'+H(it?.emoji??'')+'" placeholder="🙂" autocomplete="off"></label>'+
  '<label class="field"><span>'+(mode(x,w)?'Time':'Length')+'</span><input name="time" maxlength="40" value="'+H(it?.time??'')+'" placeholder="'+(mode(x,w)?'5–5:15am':'30 min')+'" autocomplete="off"></label>'+
- '<label class="field"><span>Task</span><input name="task" maxlength="180" required value="'+H(it?.task??'')+'" autocomplete="off"></label></div>'+
+ '<label class="field"><span>Task (optional)</span><input name="task" maxlength="180" value="'+H(it?.task??'')+'" autocomplete="off"></label></div>'+
  '<div class="inline wrap actions"><button class="primary">'+(it?'Save':'Add')+'</button>'+(it?button('Cancel','edit','')+button('Remove','remove-item',x.id+'|'+w+'|'+it.id):'')+'</div></form>';
 }
 function routineEditor(x,w){
@@ -150,7 +150,7 @@ function routineEditor(x,w){
 }
 function timingForm(x,w){
  const timing='<fieldset><legend>'+w.toUpperCase()+' timing</legend><label class="field"><span>Mode</span><select name="'+w+'Mode"><option value="fixed"'+(mode(x,w)?' selected':'')+'>Clock times</option><option value="flex"'+(!mode(x,w)?' selected':'')+'>By the minute</option></select></label>'+
- '<small>By the minute starts when you open WA. Clock times start at the first item’s time.</small></fieldset>';
+ '<small>For by-the-minute routines, tap Start routine on Today. Clock times start at the first item’s time.</small></fieldset>';
  return timing;
 }
 function schedView(){
@@ -255,14 +255,14 @@ function timeline(sc,w,d,previewStart){
 function currentRun(now=Date.now()){
  const d=M.key(new Date(now)), sc=M.scheduleFor(state,d);
  if(!tracking(d))return null;
- for(const w of ['pm','am']){
-  if(!routineOn(d,w))continue;
-  const tl=timeline(sc,w,d);if(!tl.length)continue;
-  const end=tl.at(-1).end, start=tl[0].start, key=d+':'+w, done=sc.done?.[w];
-  if(now>=start&&now<end)return {key,tl,end,idx:tl.findLastIndex(x=>x.start<=now),done};
-  if(mode(sc,w)&&now>=localTime(d,w==='am'?300:1020)&&now<start)return {key:key+':wait',tl,end,waiting:w,start};
- }
- return null;
+ const runs=['pm','am'].filter(w=>routineOn(d,w)).map(w=>{
+  const tl=timeline(sc,w,d);if(!tl.length)return null;
+  return {w,key:d+':'+w,tl,start:tl[0].start,end:tl.at(-1).end,done:sc.done?.[w],fixed:mode(sc,w)};
+ }).filter(Boolean);
+ const active=runs.filter(r=>now>=r.start&&now<r.end).sort((a,b)=>Number(a.fixed)-Number(b.fixed)||b.start-a.start)[0];
+ if(active)return {...active,idx:active.tl.findLastIndex(x=>x.start<=now)};
+ const next=runs.find(r=>r.fixed&&now>=localTime(d,r.w==='am'?300:1020)&&now<r.start);
+ return next?{...next,key:next.key+':wait',waiting:next.w}:null;
 }
 const pad=n=>String(n).padStart(2,'0');
 // Hours and minutes, rounded up to the next whole minute.
@@ -276,7 +276,7 @@ function paintLive(run,now=Date.now()){
   const rem=Math.max(0,run.start-now), first=run.tl[0];
   live.style.background='#000';live.style.color=rem>300000?'#fff':redFor(rem);
   setText(L.emoji,'');setText(L.task,run.waiting.toUpperCase()+' routine starts at '+clockLabel(run.start));
-  setText(L.clock,countdown(rem));setText(L.next,'Up next: '+first.task);return;
+  setText(L.clock,countdown(rem));setText(L.next,'Up next: '+(first.task||first.emoji||clockLabel(first.start)));return;
  }
  const i=run.idx, since=now-run.tl[i].start;
  let show=i, bg='#000', fg='';
@@ -286,7 +286,7 @@ function paintLive(run,now=Date.now()){
  if(!fg)fg=rem>300000?'#fff':redFor(rem);
  live.style.background=bg;live.style.color=fg;
  setText(L.emoji,it.emoji||'');setText(L.task,it.task);setText(L.clock,countdown(rem));
- setText(L.next,'Up next: '+(next?clockLabel(next.start)+' · '+next.task:(run.done||'routine complete')));
+ setText(L.next,'Up next: '+(next?[clockLabel(next.start),next.task||next.emoji].filter(Boolean).join(' · '):(run.done||'routine complete')));
 }
 async function holdWake(){try{if(shown&&!wake&&'wakeLock' in navigator){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null;});}}catch{}}
 function showLive(){shown=true;live.hidden=false;document.body.classList.add('live-on');holdWake();}
@@ -306,7 +306,8 @@ function tick(){
 }
 function startRun(w){
  const d=today();
- if(!tracking(d))return;
+ const sc=M.scheduleFor(state,d);
+ if(chosen()!==d||!tracking(d)||!routineOn(d,w)||mode(sc,w)||!sc[w].length)return;
  change(s=>{s.runs[d]={...(s.runs[d]||{}),[w]:Date.now()};s.liveClosed='';const keys=Object.keys(s.runs).sort();while(keys.length>7)delete s.runs[keys.shift()];},{paint:false});
  tick();
 }
@@ -319,12 +320,6 @@ function startPreview(sc,day,w=sc.am.length?'am':'pm'){
  tag.hidden=false;tick();
 }
 function stopPreview(){preview=null;tag.hidden=true;hideLive();liveKey='';tick();}
-function autoStart(){
- const now=new Date(),d=M.key(now),w=now.getHours()<12?'am':'pm';
- const sc=M.scheduleFor(state,d);
- if(protect||preview||!tracking(d)||currentRun(now.getTime())||!routineOn(d,w)||mode(sc,w)||!sc[w].length||state.runs[d]?.[w])return;
- startRun(w);
-}
 // ---------- Events ----------
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const {act,value}=b.dataset;
  if(act==='home')go('today');
@@ -369,18 +364,20 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
  const data=new FormData(f), k=f.dataset.form, v=n=>String(data.get(n)??'').trim();
  if(k==='pm-first'){
   const d=today(),sc=M.scheduleFor(state,d),task=v('task').slice(0,180);
-  if(chosen()!==d||!pmEditable(d)||!sc.pm.length||!task)return;
-  const time=v('time').slice(0,40);
-  if(mode(sc,'pm')&&!M.parseClock(time,null,'pm')){flash('Enter a clock time, such as 5:30pm.');return;}
-  edit='';if(change(s=>s.pmFirst[d]={task,time,emoji:v('emoji').slice(0,16)})){tick();flash('Saved for today only.');}
+  if(chosen()!==d||!pmEditable(d)||!sc.pm.length)return;
+  const time=v('time').slice(0,40),emoji=v('emoji').slice(0,16);
+  if(!task&&!time&&!emoji){flash('Enter a time, task, or emoji.');return;}
+  if(mode(sc,'pm')&&time&&!M.parseClock(time,null,'pm')){flash('Enter a clock time, such as 5:30pm.');return;}
+  edit='';if(change(s=>s.pmFirst[d]={task,time,emoji})){tick();flash('Saved for today only.');}
  }
  else if(k==='r-item'){
   const sid=f.dataset.sched, w=f.dataset.which, iid=f.dataset.id, task=v('task');
-  const x=state.schedules.find(y=>y.id===sid);if(!x||!task||!['am','pm'].includes(w))return;
+  const x=state.schedules.find(y=>y.id===sid);if(!x||!['am','pm'].includes(w))return;
   const rec={emoji:v('emoji').slice(0,16),time:v('time').slice(0,40),task:task.slice(0,180)};
+  if(!rec.task&&!rec.time&&!rec.emoji){flash('Enter a time, task, or emoji.');return;}
   edit='';
   if(change(s=>{const t=s.schedules.find(y=>y.id===sid);if(iid){const it=t[w].find(i=>i.id===iid);if(it)Object.assign(it,rec);}else t[w].push({id:M.id(),...rec});})){
-   flash(mode(x,w)&&!M.parseClock(rec.time,null,w)?'Saved. Live view can’t read that time yet. Try 5am or 5–5:15am.':'Saved.');
+   flash(mode(x,w)&&!M.parseClock(rec.time,null,w)?(rec.time?'Saved. Live View can’t read that time yet. Try 5am or 5–5:15am.':'Saved. Add a clock time to include this step in Live View.'):'Saved.');
    if(!iid)document.querySelector('form[data-form="r-item"][data-which="'+w+'"][data-id=""] input[name="emoji"]')?.focus({preventScroll:true});
   }
  }
@@ -410,6 +407,11 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
   if(change(s=>{const x=s.schedules.find(y=>y.id===to);for(const w of ['am','pm'])x[w]=src[w].map(i=>({...i,id:M.id()}));x.done={am:src.done?.am??'',pm:src.done?.pm??''};}))flash('Copied.');
  }
 });
+document.addEventListener('input',e=>{
+ const x=e.target;if(x.id!=='today-quote')return;
+ const quote=x.value.slice(0,500);
+ if(state.todayQuote!==quote)change(s=>s.todayQuote=quote,{paint:false});
+});
 document.addEventListener('change',e=>{const x=e.target;
  if(x.id==='import'){const file=x.files[0];x.value='';restore(file);}
  else if(x.id==='photo'){const file=x.files[0];x.value='';choosePhoto(file);}
@@ -427,13 +429,13 @@ document.addEventListener('change',e=>{const x=e.target;
 });
 function timeTick(){const d=M.key();if(clockDate!==d){clockDate=d;render();}}
 setInterval(()=>{timeTick();tick();},250);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){timeTick();autoStart();tick();holdWake();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){timeTick();tick();holdWake();}});
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
  const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload();}});
  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
 }
-render();autoStart();tick();
+render();tick();
 
 // ---------- Step between days ----------
 function stepDay(n){
