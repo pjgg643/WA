@@ -72,7 +72,7 @@ function routineCard(sc,w,d){
  const items=plannedItems(sc,w,d), done=metricDone(d,w), name=metricLabels[w];
  return '<section class="'+(w==='am'?'routine-card routine-am today-am':'card routine-card routine-pm')+'"><div class="card-head"><h'+(w==='am'?'3':'2')+'>'+name+'</h'+(w==='am'?'3':'2')+'><div class="inline"><small>'+H(sc.name)+'</small>'+
  (tracking(d)&&writable(d)?'<button type="button" class="quiet" data-act="routine-done" data-value="'+w+'" aria-label="'+name+' complete" aria-pressed="'+done+'">'+(done?'✓ Complete':'Mark complete')+'</button>':'')+'</div></div>'+
- (!mode(sc,w)&&d===today()?'<div class="routine-start"><button type="button" class="primary" data-act="live-start" data-value="'+w+'"'+(tracking(d)&&items.length?'':' disabled')+'>Start routine</button></div>':'')+
+ (!mode(sc,w)&&d===today()?'<div class="routine-start"><button type="button" class="primary" data-act="live-start" data-value="'+w+'">Start routine</button></div>':'')+
  (items.length?'<ul class="routine-list">'+items.map(it=>'<li class="routine-item">'+rItem(it)+'</li>').join('')+'</ul>':'<p class="muted">No items yet. Add them in Settings.</p>')+
  '</section>';
 }
@@ -111,7 +111,7 @@ function bonusProgress(month){
 // Routines done on a day, out of 2 (AM and PM).
 const routineOn=(d,w)=>!!(state.routineDays[w]&(1<<M.weekday(d)));
 function todayCard(d,sc,run){
- const liveButton=d!==today()?'':testing(d)?(sc.am.length||sc.pm.length?button('Preview live view','preview-today','','primary'):''):run?button('Open live view','live-open','','primary'):'';
+ const liveButton=d===today()&&run?button('Open live view','live-open','','primary'):'';
  const officeLabel=M.weekday(d)===4?"don't clock out before 4:30":"don't leave office before 5";
  return '<section class="card today-card"><h2>Today</h2>'+
  (liveButton?'<div class="live-bar">'+liveButton+'</div>':'')+
@@ -166,7 +166,7 @@ function schedView(){
  const others=state.schedules.filter(s=>s.id!==x.id);
  const copy=others.length?'<section class="card"><h2>Copy from another routine</h2><form data-form="copy" data-id="'+x.id+'" class="inline wrap copy-row"><label class="field grow"><span>Replace both lists with a copy of</span><select name="from">'+others.map(s=>'<option value="'+s.id+'">'+H(s.name)+'</option>').join('')+'</select></label><button class="quiet">Copy</button></form></section>':'';
  return '<p class="eyebrow">ROUTINE</p><h1>'+H(x.name)+'</h1><p class="muted">'+H(schedSummary(x))+'</p>'+meta+routineEditor(x,'am')+routineEditor(x,'pm')+copy+
- '<div class="inline wrap">'+button('Preview AM','preview-sched',x.id+'|am','primary')+button('Preview PM','preview-sched',x.id+'|pm','primary')+button('Back to settings','tab','settings')+(def?'':button('Delete this override','del-sched',x.id))+'</div>';
+ '<div class="inline wrap">'+button('Back to settings','tab','settings')+(def?'':button('Delete this override','del-sched',x.id))+'</div>';
 }
 
 // ---------- Progress ----------
@@ -212,7 +212,6 @@ function settings(){
  return '<p class="eyebrow">DEVICE / DATA</p><h1>Settings</h1>'+
  '<section class="card list"><h2>Routines</h2><p>The default routine runs unless an override matches the day. A date-range override beats a weekday override. If two of the same kind match, the higher one wins.</p>'+
  '<div class="sched-row">'+row(def)+'</div>'+(others.length?'<p class="reorder-note">Drag ⠿ to reorder overrides.</p>':'')+others.map(x=>sortable('scheds',x.id,row(x))).join('')+
- '<div class="inline wrap actions">'+button('Preview tomorrow’s live view','preview-tomorrow','','primary')+'</div>'+
  '<form data-form="routine-days" class="configure"><fieldset><legend>Days with an AM routine</legend>'+dayToggle(state.routineDays.am,'am')+'</fieldset><fieldset><legend>Days with a PM routine</legend>'+dayToggle(state.routineDays.pm,'pm')+'</fieldset><button class="quiet">Save routine days</button></form>'+'<div class="inline wrap actions">'+button('Add weekday override','add-sched','weekday')+button('Add date-range override','add-sched','range')+'</div></section>'+
  '<section class="card"><h2>Background photo</h2><p>Choose a photo from this device. It never leaves the app unless you include it in a backup.</p><label class="file">Choose a photo<input type="file" id="photo" accept="image/*"></label>'+(state.photo?button('Remove background photo','remove-photo'):'')+'</section>'+
  '<section class="card"><h2>Backups</h2><p>Your entries are stored in this browser on this device. Clearing site data, changing the site URL, or reinstalling can remove access to them. Keep a backup somewhere you control.</p>'+
@@ -238,24 +237,23 @@ function render(){
 // ---------- Live view ----------
 const live=document.createElement('div');
 live.id='live';live.hidden=true;live.setAttribute('role','dialog');live.setAttribute('aria-label','Live routine');
-live.innerHTML='<button class="live-x" type="button" data-act="live-close" aria-label="Close live view">✕</button><div class="live-body"><div class="live-emoji"></div><div class="live-task"></div><div class="live-clock" aria-live="off"></div><div class="live-next"></div><div class="live-tag" hidden>PREVIEW · 10× SPEED</div></div>';
+live.innerHTML='<button class="live-x" type="button" data-act="live-close" aria-label="Close live view">✕</button><div class="live-body"><div class="live-emoji"></div><div class="live-task"></div><div class="live-clock" aria-live="off"></div><div class="live-next"></div></div>';
 document.body.append(live);
 const L={emoji:live.querySelector('.live-emoji'),task:live.querySelector('.live-task'),clock:live.querySelector('.live-clock'),next:live.querySelector('.live-next')};
-let shown=false, wake=null, liveKey='', preview=null;
-const tag=live.querySelector('.live-tag');
+let shown=false, wake=null, liveKey='';
 function localTime(day,minutes){
  const d=new Date(day+'T00:00:00');d.setMinutes(minutes);return d.getTime();
 }
-function timeline(sc,w,d,previewStart){
+function timeline(sc,w,d){
  const items=plannedItems(sc,w,d);
  if(mode(sc,w))return M.fixedTimeline(items,w,localTime(d,0));
- const start=previewStart??state.runs[d]?.[w];
+ const start=state.runs[d]?.[w];
  return Number.isFinite(start)?M.flexTimeline(items,start):[];
 }
 function currentRun(now=Date.now()){
  const d=M.key(new Date(now)), sc=M.scheduleFor(state,d);
- if(!tracking(d))return null;
- const runs=['pm','am'].filter(w=>routineOn(d,w)).map(w=>{
+ if(!M.inArc(d))return null;
+ const runs=['pm','am'].filter(w=>routineOn(d,w)&&(tracking(d)||!mode(sc,w))).map(w=>{
   const tl=timeline(sc,w,d);if(!tl.length)return null;
   return {w,key:d+':'+w,tl,start:tl[0].start,end:tl.at(-1).end,done:sc.done?.[w],fixed:mode(sc,w)};
  }).filter(Boolean);
@@ -292,12 +290,6 @@ async function holdWake(){try{if(shown&&!wake&&'wakeLock' in navigator){wake=awa
 function showLive(){shown=true;live.hidden=false;document.body.classList.add('live-on');holdWake();}
 function hideLive(){shown=false;live.hidden=true;document.body.classList.remove('live-on');wake?.release().catch(()=>{});wake=null;}
 function tick(){
- if(preview){
-  const now=preview.base+(Date.now()-preview.real)*10;
-  if(now>=preview.end){stopPreview();return;}
-  if(!shown)showLive();
-  paintLive({tl:preview.tl,done:preview.done,end:preview.end,idx:preview.tl.findLastIndex(x=>x.start<=now)},now);return;
- }
  const run=currentRun(), closed=run&&(state.liveClosed===run.key||state.liveClosed===run.key+':wait'), k=run?run.key+(closed?':closed':''):'';
  if(k!==liveKey){liveKey=k;if(view==='today')render();}
  if(!run||closed){if(shown)hideLive();return;}
@@ -307,19 +299,11 @@ function tick(){
 function startRun(w){
  const d=today();
  const sc=M.scheduleFor(state,d);
- if(chosen()!==d||!tracking(d)||!routineOn(d,w)||mode(sc,w)||!sc[w].length)return;
+ if(chosen()!==d||!M.inArc(d)||!routineOn(d,w)||mode(sc,w))return;
+ if(!sc[w].length){flash('Add a routine step in Settings first.');return;}
  change(s=>{s.runs[d]={...(s.runs[d]||{}),[w]:Date.now()};s.liveClosed='';const keys=Object.keys(s.runs).sort();while(keys.length>7)delete s.runs[keys.shift()];},{paint:false});
  tick();
 }
-// Preview plays a routine at 10x speed, starting just over 5 minutes before a task change.
-function startPreview(sc,day,w=sc.am.length?'am':'pm'){
- const tl=timeline(sc,w,day,Date.now());
- if(!tl.length){flash(mode(sc,w)&&sc[w].length?'Add times live view can read, like 5am, to preview.':'Add routine items to preview the live view.');return;}
- const change=tl[1]?tl[1].start:tl[0].end;
- preview={tl,done:sc.done?.[w],end:tl.at(-1).end,real:Date.now(),base:Math.max(tl[0].start,change-320000)};
- tag.hidden=false;tick();
-}
-function stopPreview(){preview=null;tag.hidden=true;hideLive();liveKey='';tick();}
 // ---------- Events ----------
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const {act,value}=b.dataset;
  if(act==='home')go('today');
@@ -346,10 +330,6 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(act==='month-day'&&writable(value)){selected=value;go('today');}
  else if(act==='day-step')stepDay(Number(value));
  else if(act==='day-home'){selected='';edit='';render();}
- else if(act==='live-close'&&preview)stopPreview();
- else if(act==='preview-today'){const d=today();startPreview(M.scheduleFor(state,d),d);}
- else if(act==='preview-tomorrow'){const d=M.add(today(),1);startPreview(M.scheduleFor(state,d),d);}
- else if(act==='preview-sched'){const [id,w]=value.split('|'),x=state.schedules.find(y=>y.id===id);if(x)startPreview(x,today(),w);}
  else if(act==='live-close'){const run=currentRun();if(run)change(s=>s.liveClosed=run.key,{paint:false});hideLive();liveKey='';tick();}
  else if(act==='live-open'){change(s=>s.liveClosed='',{paint:false});tick();}
  else if(act==='live-start'&&['am','pm'].includes(value))startRun(value);

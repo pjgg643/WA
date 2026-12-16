@@ -1,6 +1,6 @@
 # Winter Arc
 
-The 90-day arc runs December 14, 2026 through March 13, 2027. December 14–16 are system testing; scheduled routines and completion tracking begin December 17.
+The 90-day arc runs December 14, 2026 through March 13, 2027. December 14–16 are system testing; scheduled routines and completion tracking begin December 17. You can start a by-the-minute timer during testing without recording completion.
 
 - **Today:** Type a quote below the title; it saves on this device. Live View when available, then the AM routine and the weekday office / clock-out checkbox. Bonuses and the PM routine follow. Use **Mark complete** for each routine. On Mondays and Thursdays, **Edit today’s first PM step** changes only that date.
 - **Days:** Use the arrows beside the date to review past or upcoming days. Upcoming completion is view-only.

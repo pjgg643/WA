@@ -1,6 +1,6 @@
 'use strict';
 const PREFIX='winter-arc-shell:';
-const CACHE=PREFIX+self.registration.scope+':v37-manual-routine-start';
+const CACHE=PREFIX+self.registration.scope+':v38-timer-testing';
 const SHELL=['./','./index.html','./style.css','./main.js','./data.js','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-maskable.png'];
 const urls=new Set(SHELL.map(p=>new URL(p,self.registration.scope).href));
 // A new version takes over as soon as it's downloaded; the page reloads once to use it.
