@@ -2,7 +2,7 @@ import * as M from './data.js';
 let state, storageIssue='';
 try {const raw=localStorage.getItem(M.KEY); state=raw?M.normalize(JSON.parse(raw)):M.defaults();}
 catch {state=M.defaults(); storageIssue='Saved data couldn’t be read. It has not been overwritten. Use Settings to restore a backup.';}
-let protect=!!storageIssue, view='today', edit='', previous='today', selected='', schedId='';
+let protect=!!storageIssue, view='today', edit='', previous='today', selected='', schedId='', progressMonth='';
 const screen=document.querySelector('#screen'), nav=document.querySelector('#nav'), toast=document.querySelector('#toast');
 const H=M.escape;
 const button=(text,act,value='',cls='quiet')=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-value="'+H(value)+'">'+H(text)+'</button>';
@@ -49,11 +49,9 @@ const latest=()=>today()>M.END?M.END:today();
 const chosen=()=>M.inArc(selected)?selected:M.setFrom(latest());
 const writable=d=>M.isDate(d)&&M.inArc(d)&&d<=today();
 const editDay=()=>M.setFrom(today());
-const bar=p=>'<progress max="100" value="'+p+'" aria-label="Completion '+p+' percent">'+p+'%</progress>';
 const field=(label,name,value='',opts='')=>'<label class="field"><span>'+H(label)+'</span><input name="'+name+'" value="'+H(value)+'" '+opts+'></label>';
 const metricLabels={am:'AM routine',pm:'PM routine',office:'Office / clock-out time'};
 const mode=(sc,w)=>typeof sc.fixed?.[w]==='boolean'?sc.fixed[w]:sc.fixed!==false;
-const scheduledStart=(sc,w)=>sc.start?.[w]||(w==='am'?'05:00':'17:00');
 const plannedItems=(sc,w,d)=>w==='pm'&&sc.pm.length&&state.pmFirst[d]?[{...sc.pm[0],...state.pmFirst[d]},...sc.pm.slice(1)]:sc[w];
 const tracking=d=>M.inArc(d)&&d>=M.TRACK_START;
 const testing=d=>M.inArc(d)&&d<M.TRACK_START;
@@ -61,7 +59,6 @@ const officeOn=d=>M.weekday(d)<5;
 const metricOn=(d,w)=>tracking(d)&&(w==='office'?officeOn(d):routineOn(d,w));
 const metricDone=(d,w)=>metricOn(d,w)&&!!(w==='office'?state.officeDone[d]:state.routineDone[d]?.[w]);
 const metrics=Object.keys(metricLabels);
-const tally=d=>[metrics.filter(w=>metricDone(d,w)).length,metrics.filter(w=>metricOn(d,w)).length];
 const pmEditable=d=>d===today()&&M.inArc(d)&&[0,3].includes(M.weekday(d))&&routineOn(d,'pm');
 
 // ---------- Routines ----------
@@ -104,15 +101,14 @@ function bonusCard(d){
  (configuring?(items.length?'<p class="reorder-note">Drag ⠿ to reorder.</p>':'')+body+(e===bonusManage?bonusForm(null):button('Add a bonus','edit',bonusManage,'primary')):
   !items.length?'<p class="muted">No bonuses yet. Tap Edit list to add some.</p>':'<fieldset class="bare" '+(writable(d)?'':'disabled')+'>'+body+'</fieldset>')+'</section>';
 }
-function bonusProgress(){
+function bonusProgress(month){
  const counts={};
- for(const [d,map] of Object.entries(state.bonusChecks)){if(!M.inArc(d))continue;for(const id of Object.keys(map))counts[id]=(counts[id]||0)+1;}
- const rows=state.bonuses.filter(b=>counts[b.id]>0).sort((a,b)=>counts[b.id]-counts[a.id]);
- return '<section class="card"><h2>Bonuses</h2>'+(rows.length?'<ul class="stat-list">'+rows.map(b=>'<li><span>'+H(b.label)+'</span><strong>'+counts[b.id]+'×</strong></li>').join('')+'</ul>':'<p class="muted">Bonuses you complete will show here.</p>')+'</section>';
+ for(const [d,map] of Object.entries(state.bonusChecks)){if(!M.inArc(d)||d>today()||!d.startsWith(month))continue;for(const id of Object.keys(map))counts[id]=(counts[id]||0)+1;}
+ const rows=state.bonuses.filter(b=>!b.removed||counts[b.id]>0).sort((a,b)=>(counts[b.id]||0)-(counts[a.id]||0));
+ return '<section class="card"><h2>Bonuses</h2>'+(rows.length?'<ul class="stat-list">'+rows.map(b=>'<li><span>'+H(b.label)+'</span><strong>'+(counts[b.id]||0)+'×</strong></li>').join('')+'</ul>':'<p class="muted">Bonuses you complete will show here.</p>')+'</section>';
 }
 // Routines done on a day, out of 2 (AM and PM).
 const routineOn=(d,w)=>!!(state.routineDays[w]&(1<<M.weekday(d)));
-function sumRange(from,to,fn){let a=0,b=0;for(let d=from;d<=to;d=M.add(d,1)){const [x,y]=fn(d);a+=x;b+=y;}return [a,b];}
 function todayCard(d,sc,run){
  const liveButton=d!==today()?'':testing(d)?(sc.am.length||sc.pm.length?button('Preview live view','preview-today','','primary'):''):run?button('Open live view','live-open','','primary'):
  ['am','pm'].filter(w=>routineOn(d,w)&&!mode(sc,w)&&sc[w].length&&!state.runs[d]?.[w])
@@ -128,8 +124,7 @@ function todayCard(d,sc,run){
 function todayView(){
  const d=chosen(), now=today(), n=M.arcDay(now), sc=M.scheduleFor(state,d), run=currentRun();
  const tag=d<now?'Past day':d>now?'Upcoming':'';
- const [done,total]=tally(d);
- return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS '+M.showDate(M.START,{month:'long',day:'numeric'}).toUpperCase())+'</p><div class="between"><h1>Winter Arc</h1><span class="day-pct">'+(writable(d)&&total?M.percent(done,total)+'%':'—')+'</span></div>'+
+ return '<header class="page-head today-head"><p class="eyebrow">'+(n?'DAY '+n+' OF 90':'BEGINS '+M.showDate(M.START,{month:'long',day:'numeric'}).toUpperCase())+'</p><h1>Winter Arc</h1>'+
  '<div class="day-nav"><button type="button" class="quiet day-step" data-act="day-step" data-value="-1" aria-label="Previous day"'+(d<=M.START?' disabled':'')+'>&lt;</button>'+
  '<p class="muted">'+H(M.showDate(d,{weekday:'long',month:'short',day:'numeric'}))+(tag?' · '+tag:'')+'</p>'+
  '<button type="button" class="quiet day-step" data-act="day-step" data-value="1" aria-label="Next day"'+(d>=M.END?' disabled':'')+'>&gt;</button></div>'+
@@ -155,7 +150,7 @@ function routineEditor(x,w){
 }
 function timingForm(x,w){
  const timing='<fieldset><legend>'+w.toUpperCase()+' timing</legend><label class="field"><span>Mode</span><select name="'+w+'Mode"><option value="fixed"'+(mode(x,w)?' selected':'')+'>Clock times</option><option value="flex"'+(!mode(x,w)?' selected':'')+'>By the minute</option></select></label>'+
- field('Scheduled start (by the minute only)',w+'Start',scheduledStart(x,w),'type="time"')+'<small>Clock-time routines start at the first item’s time.</small></fieldset>';
+ '<small>By the minute starts when you open WA. Clock times start at the first item’s time.</small></fieldset>';
  return timing;
 }
 function schedView(){
@@ -175,34 +170,39 @@ function schedView(){
 }
 
 // ---------- Progress ----------
-function monthCard(d){
- const month=d.slice(0,7)+'-01';
- const [y,m]=month.split('-').map(Number), end=M.add(new Date(Date.UTC(y,m,1)).toISOString().slice(0,10),-1);
- const thru=latest()<end?latest():end;
- const range=Array.from({length:Math.max(0,M.difference(thru,month)+1)},(_,i)=>M.add(month,i)).filter(M.inArc);
- const endRange=thru<month?month:thru;
- const ring=metrics.map(w=>{
-  const [done,total]=sumRange(month,endRange,d=>[+metricDone(d,w),+metricOn(d,w)]);
-  const pct=M.percent(done,total);
-  return '<div class="month-metric green"><svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="19"/><circle class="fill" cx="24" cy="24" r="19" pathLength="100" stroke-dasharray="'+pct+' 100" transform="rotate(-90 24 24)"/></svg><div><strong>'+(total?pct+'%':'—')+'</strong><small>'+metricLabels[w]+' · '+done+' / '+total+'</small></div></div>';
+const shownMonth=()=>progressMonth||M.setFrom(latest()).slice(0,7);
+function offsetMonth(month,delta){
+ const [y,m]=month.split('-').map(Number);
+ return new Date(Date.UTC(y,m-1+delta,1)).toISOString().slice(0,7);
+}
+function monthCard(month){
+ const first=month+'-01', now=today(), last=M.add(offsetMonth(month,1)+'-01',-1);
+ const range=Array.from({length:M.difference(last,first)+1},(_,i)=>M.add(first,i));
+ const labels=['AM routine','PM routine','Office / clock-out'];
+ const tiles=range.map(day=>{
+  const isTest=testing(day), future=day>now, active=M.inArc(day);
+  const info=metrics.map((w,i)=>{
+   const done=!future&&metricDone(day,w);
+   const kind=!metricOn(day,w)?'off':future?'upcoming':done?'done':'missed';
+   return {kind, label:labels[i]+': '+{off:'not scheduled',upcoming:'upcoming',done:'done',missed:'not done'}[kind]};
+  });
+  const status=isTest?'System testing':!active?'Outside the arc':info.map(x=>x.label).join(', ');
+  const copy='<span class="month-number">'+Number(day.slice(-2))+'</span>'+
+   (isTest?'<small class="month-test-label">Test</small>':active?'<span class="month-boxes" aria-hidden="true">'+info.map(({kind})=>'<span class="month-box '+kind+'">'+({off:'−',done:'✓'}[kind]||'')+'</span>').join('')+'</span>':'');
+  const attr=' class="month-tile'+(isTest?' testing':'')+(day===now?' current':'')+(!active||future?' inactive':'')+'" aria-label="'+H(M.showDate(day)+'. '+status)+'"';
+  return writable(day)?'<button type="button"'+attr+' title="'+H(status)+'" data-act="month-day" data-value="'+day+'">'+copy+'</button>':'<div'+attr+' role="img">'+copy+'</div>';
  }).join('');
- const days=range.map(day=>{const [a,b]=tally(day);
-  return '<button class="month-day" type="button" data-act="month-day" data-value="'+day+'" aria-label="'+H(M.showDate(day)+': '+(testing(day)?'System testing':b?a+' of '+b+' completed':'nothing scheduled'))+'"><span>'+Number(day.slice(-2))+'</span>'+(testing(day)?'<small>Test</small>':b?'<progress class="green" max="100" value="'+M.percent(a,b)+'" aria-hidden="true"></progress>':'')+'</button>';}).join('');
- return '<section class="card month-card"><div class="card-head"><h2>Month to date</h2><small>'+H(M.showDate(month,{month:'long',year:'numeric'}))+'</small></div><div class="month-metrics habit-metric">'+ring+'</div>'+(month==='2026-12-01'?'<p class="muted">Dec 14–16: system testing. Completion tracking begins Dec 17.</p>':'')+
- (range.length?'<div class="month-grid">'+M.DAYS.map(a=>'<small>'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(M.weekday(range[0]))+days+'</div><small>Tap a date to review it on the Today tab.</small>':'<p>Completion appears here on '+H(M.showDate(M.TRACK_START))+'.</p>')+'</section>';
+ return '<section class="card month-card"><div class="card-head"><h2>'+H(M.showDate(first,{month:'long',year:'numeric'}))+'</h2><div class="month-nav">'+
+ '<button type="button" class="quiet" data-act="month-step" data-value="-1" aria-label="Previous month"'+(month<=M.START.slice(0,7)?' disabled':'')+'>&lt;</button>'+
+ '<button type="button" class="quiet" data-act="month-step" data-value="1" aria-label="Next month"'+(month>=M.END.slice(0,7)?' disabled':'')+'>&gt;</button></div></div>'+
+ '<p class="month-key">Boxes left to right: AM, PM, Office/clock-out.</p>'+
+ '<div class="month-calendar">'+M.DAYS.map(a=>'<small>'+a.slice(0,2)+'</small>').join('')+'<span></span>'.repeat(M.weekday(first))+tiles+'</div>'+
+ '<p class="month-key">✓ Done · □ Not done · − Not scheduled. Future dates are dimmed.</p>'+
+ (month==='2026-12'?'<p class="muted">Dec 14–16: system testing. Completion tracking begins Dec 17.</p>':'')+'</section>';
 }
 function progressView(){
- const n=M.arcDay(today());
- const sum=Array.from({length:n},(_,i)=>tally(M.add(M.START,i))).reduce(([a,b],[c,e])=>[a+c,b+e],[0,0]);
- const weeks=Array.from({length:Math.ceil(n/7)},(_,i)=>{
-  const from=M.add(M.START,i*7),to=M.add(from,Math.min(6,n-i*7-1));
-  const [done,total]=Array.from({length:M.difference(to,from)+1},(_,j)=>tally(M.add(from,j))).reduce(([a,b],[c,e])=>[a+c,b+e],[0,0]);
-  return '<div class="weekly-row"><div class="between"><span>Week '+(i+1)+' · '+H(M.showDate(from))+'</span><strong>'+(total?M.percent(done,total)+'%':'—')+'</strong></div>'+bar(M.percent(done,total))+'</div>';
- }).reverse().join('');
- return '<header class="page-head"><p class="eyebrow">'+H((M.showDate(M.START)+' – '+M.showDate(M.END)).toUpperCase())+'</p><h1>Progress</h1></header>'+monthCard(M.setFrom(latest()))+
- bonusProgress()+
- '<section class="card"><div class="between"><h2>90-day completion</h2><strong class="day-pct">'+(sum[1]?M.percent(...sum)+'%':'—')+'</strong></div><p>AM routines, PM routines, and office / clock-out targets through today.</p>'+bar(M.percent(...sum))+'<small>Day '+n+' / 90 · '+sum[0]+' of '+sum[1]+' completed</small></section>'+
- '<section class="card"><h2>By week</h2>'+(weeks||'<p>Tracking starts '+H(M.showDate(M.TRACK_START))+'.</p>')+'</section>';
+ const month=shownMonth();
+ return '<header class="page-head"><h1>Progress</h1></header>'+monthCard(month)+bonusProgress(month);
 }
 
 // ---------- Settings ----------
@@ -246,11 +246,11 @@ const tag=live.querySelector('.live-tag');
 function localTime(day,minutes){
  const d=new Date(day+'T00:00:00');d.setMinutes(minutes);return d.getTime();
 }
-function timeline(sc,w,d){
+function timeline(sc,w,d,previewStart){
  const items=plannedItems(sc,w,d);
  if(mode(sc,w))return M.fixedTimeline(items,w,localTime(d,0));
- const t=M.parseClock(scheduledStart(sc,w),null,w);
- return M.flexTimeline(items,state.runs[d]?.[w]??localTime(d,t.start));
+ const start=previewStart??state.runs[d]?.[w];
+ return Number.isFinite(start)?M.flexTimeline(items,start):[];
 }
 function currentRun(now=Date.now()){
  const d=M.key(new Date(now)), sc=M.scheduleFor(state,d);
@@ -260,7 +260,7 @@ function currentRun(now=Date.now()){
   const tl=timeline(sc,w,d);if(!tl.length)continue;
   const end=tl.at(-1).end, start=tl[0].start, key=d+':'+w, done=sc.done?.[w];
   if(now>=start&&now<end)return {key,tl,end,idx:tl.findLastIndex(x=>x.start<=now),done};
-  if(now>=localTime(d,w==='am'?300:1020)&&now<start)return {key:key+':wait',tl,end,waiting:w,start};
+  if(mode(sc,w)&&now>=localTime(d,w==='am'?300:1020)&&now<start)return {key:key+':wait',tl,end,waiting:w,start};
  }
  return null;
 }
@@ -312,13 +312,19 @@ function startRun(w){
 }
 // Preview plays a routine at 10x speed, starting just over 5 minutes before a task change.
 function startPreview(sc,day,w=sc.am.length?'am':'pm'){
- const tl=timeline(sc,w,day);
+ const tl=timeline(sc,w,day,Date.now());
  if(!tl.length){flash(mode(sc,w)&&sc[w].length?'Add times live view can read, like 5am, to preview.':'Add routine items to preview the live view.');return;}
  const change=tl[1]?tl[1].start:tl[0].end;
  preview={tl,done:sc.done?.[w],end:tl.at(-1).end,real:Date.now(),base:Math.max(tl[0].start,change-320000)};
  tag.hidden=false;tick();
 }
 function stopPreview(){preview=null;tag.hidden=true;hideLive();liveKey='';tick();}
+function autoStart(){
+ const now=new Date(),d=M.key(now),w=now.getHours()<12?'am':'pm';
+ const sc=M.scheduleFor(state,d);
+ if(protect||preview||!tracking(d)||currentRun(now.getTime())||!routineOn(d,w)||mode(sc,w)||!sc[w].length||state.runs[d]?.[w])return;
+ startRun(w);
+}
 // ---------- Events ----------
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const {act,value}=b.dataset;
  if(act==='home')go('today');
@@ -336,6 +342,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(act==='remove-item'){const [sid,w,iid]=value.split('|');edit='';change(s=>{const x=s.schedules.find(y=>y.id===sid);if(x&&['am','pm'].includes(w))x[w]=x[w].filter(i=>i.id!==iid);});}
  else if(act==='remove-photo')change(s=>s.photo=null);
  else if(act==='export')download();
+ else if(act==='month-step'){
+  const n=Number(value);if(![-1,1].includes(n))return;
+  const m=offsetMonth(shownMonth(),n);if(m<M.START.slice(0,7)||m>M.END.slice(0,7))return;
+  progressMonth=m;render();
+  (screen.querySelector('[data-act="month-step"][data-value="'+n+'"]:not([disabled])')??screen.querySelector('[data-act="month-step"]:not([disabled])'))?.focus({preventScroll:true});
+ }
  else if(act==='month-day'&&writable(value)){selected=value;go('today');}
  else if(act==='day-step')stepDay(Number(value));
  else if(act==='day-home'){selected='';edit='';render();}
@@ -378,7 +390,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)retur
  }
  else if(k==='sched-meta'){
   const id=f.dataset.id;
-  change(s=>{const x=s.schedules.find(y=>y.id===id);if(!x)return;x.fixed={am:v('amMode')!=='flex',pm:v('pmMode')!=='flex'};x.start={am:v('amStart')||'05:00',pm:v('pmStart')||'17:00'};
+  change(s=>{const x=s.schedules.find(y=>y.id===id);if(!x)return;x.fixed={am:v('amMode')!=='flex',pm:v('pmMode')!=='flex'};
    if(x.kind!=='default'){x.name=v('name').slice(0,60)||x.name;x.kind=v('kind')==='range'?'range':'weekday';x.days=readDays(data,'d');
     const a=v('from'),b=v('through');x.from=M.isDate(a)?a:'';x.through=M.isDate(b)?b:'';if(x.from&&x.through&&x.from>x.through)[x.from,x.through]=[x.through,x.from];}});
   const x=state.schedules.find(y=>y.id===id);
@@ -415,13 +427,13 @@ document.addEventListener('change',e=>{const x=e.target;
 });
 function timeTick(){const d=M.key();if(clockDate!==d){clockDate=d;render();}}
 setInterval(()=>{timeTick();tick();},250);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){timeTick();tick();holdWake();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){timeTick();autoStart();tick();holdWake();}});
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
  const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload();}});
  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
 }
-render();tick();
+render();autoStart();tick();
 
 // ---------- Step between days ----------
 function stepDay(n){

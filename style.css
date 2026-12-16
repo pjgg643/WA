@@ -149,13 +149,22 @@ body.live-on{overflow:hidden}
 .routine-pm .check input:checked:after{color:#fff}
 .live-bar .primary{background:linear-gradient(140deg,#202023f5,#121215ef);color:#fff;border:1px solid #ffffff26;border-radius:21px;font-weight:600;min-height:52px}
 
-/* Today’s priority order and three independent monthly measures. */
+/* Today and the month’s at-a-glance completion grid. */
 .today-card .live-bar { margin: .65rem 0 1rem; }
 .today-card .today-am { margin: .7rem 0; }
 .today-card .today-office { margin: .8rem 0 0; }
 .today-pm-edit { margin-top: .75rem; }
-.month-card .month-metrics.habit-metric { display: grid; grid-template-columns: 1fr; gap: .6rem; }
-.month-day small { font-size: .62rem; }
-@media (min-width: 680px) {
- .month-card .month-metrics.habit-metric { grid-template-columns: repeat(3,minmax(0,1fr)); }
-}
+.month-nav { display: flex; gap: .35rem; }
+.month-nav .quiet { min-width: 2rem; padding-inline: .4rem; }
+.month-calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: .22rem; }
+.month-calendar > small { text-align: center; }
+.month-tile { display: grid; align-content: center; justify-items: center; gap: .28rem; min-width: 0; min-height: 3rem; padding: .16rem 0; border: 1px solid #545454; border-radius: .36rem; background: #1c1c1c; color: #eee; font-size: .83rem; }
+.month-tile.current { border-color: #c8dfd1; }
+.month-tile.inactive { opacity: .43; }
+.month-tile.testing { border-style: dashed; }
+.month-boxes { width: min(93%,3.5rem); display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .1rem; }
+.month-box { display: grid; place-items: center; border: 1px solid #b6b6b6; border-radius: .14rem; height: .72rem; font-size: .55rem; line-height: 1; }
+.month-box.done { background: #a9dab7; border-color: #a9dab7; color: #0c2816; }
+.month-box.off, .month-box.upcoming { border-color: #777; color: #b6b6b6; border-style: dashed; }
+.month-test-label { font-size: .64rem; }
+.month-key { margin: .55rem 0; font-size: .78rem; }

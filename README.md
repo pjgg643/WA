@@ -4,9 +4,9 @@ The 90-day arc runs December 14, 2026 through March 13, 2027. December 14–16 a
 
 - **Today:** Live View when available, then the AM routine and the weekday office / clock-out checkbox. Bonuses and the PM routine follow. Use **Mark complete** for each routine. On Mondays and Thursdays, **Edit today’s first PM step** changes only that date.
 - **Days:** Use the arrows beside the date to review past or upcoming days. Upcoming completion is view-only.
-- **Settings & backups:** Set AM and PM timing independently in each routine schedule. Choose clock times or durations; for durations, also set a scheduled start. Date-range overrides take priority over weekday overrides.
-- **Live View:** The countdown appears from 5 a.m. or 5 p.m. until the applicable routine begins, then displays the current step. Use ✕ to close, and **Open live view** to return. Live View keeps the screen awake where supported.
-- **Progress:** AM routine, PM routine and weekday office / clock-out completion each have their own monthly tally. Bonuses are counted separately.
+- **Settings & backups:** Set AM and PM timing independently in each routine schedule. Choose clock times or durations. By-the-minute routines start when you open WA. Date-range overrides take priority over weekday overrides.
+- **Live View:** For clock-time routines, the countdown appears from 5 a.m. or 5 p.m. until the applicable routine begins, then displays the current step. Use ✕ to close, and **Open live view** to return. Live View keeps the screen awake where supported.
+- **Progress:** See each day’s three completion boxes (AM, PM and office / clock-out), plus each bonus’s count for the selected month. No percentages.
 
 ## Update GitHub Pages
 
